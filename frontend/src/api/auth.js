@@ -92,6 +92,21 @@ export async function logout() {
   }
 }
 
+// GET /api/auth/sessions (the current user's signed-in devices)
+export async function listLoginSessions() {
+  return await fetchJSON(getApiPath('auth/sessions'))
+}
+
+// DELETE /api/auth/sessions/{id} (sign out one device)
+export async function revokeLoginSession(id) {
+  await fetchURL(getApiPath(`auth/sessions/${encodeURIComponent(id)}`), { method: 'DELETE' })
+}
+
+// DELETE /api/auth/sessions (sign out every device except this one)
+export async function revokeOtherLoginSessions() {
+  await fetchURL(getApiPath('auth/sessions'), { method: 'DELETE' })
+}
+
 // POST /api/auth/signup
 export async function signup(username, password, otp) {
   const apiPath = getApiPath('auth/signup')

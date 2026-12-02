@@ -713,6 +713,7 @@ func DeleteUser(id uint64) error {
 	if accessDb != nil {
 		_ = accessDb.RemoveHashedTokensForUser(id)
 	}
+	RemoveLoginSessionsForUser(id)
 
 	return nil
 }
@@ -739,6 +740,9 @@ func DeleteUserByUsername(username string) error {
 
 	if accessDb != nil && uid != 0 {
 		_ = accessDb.RemoveHashedTokensForUser(uid)
+	}
+	if uid != 0 {
+		RemoveLoginSessionsForUser(uid)
 	}
 	return nil
 }

@@ -256,6 +256,7 @@ func logoutHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, err
 	if err := state.RevokeToken(d.Token); err != nil {
 		logger.Errorf("Failed to revoke token on logout: %v", err)
 	}
+	state.EndLoginSessionForToken(d.Token)
 
 	// Clear the authentication cookie by setting it to expire in the past
 	http.SetCookie(w, sessionCookie(r, "", time.Unix(0, 0), -1, http.SameSiteStrictMode))
@@ -412,6 +413,12 @@ func renewHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, erro
 	if !ok {
 		return http.StatusUnauthorized, errors.ErrUnauthorized
 	}
+	// The frontend renews on every page load, so this keeps "last seen" current.
+	// A valid session without a record was issued before the device list existed
+	// and is adopted here so it can be seen and signed out.
+	if d.User != nil && !state.TouchLoginSession(token, GetRemoteIP(r)) {
+		recordLoginSession(r, d.User, token, "")
+	}
 	// Renew is idempotent while the presented session token is still fresh:
 	// without this every page load rotates the token (the frontend tracks exp
 	// in memory only), churning token state. Rotation happens only inside the
@@ -451,6 +458,9 @@ func printToken(w http.ResponseWriter, r *http.Request, user *users.User, priorT
 			return http.StatusConflict, err
 		}
 		return 401, errors.ErrUnauthorized
+	}
+	if priorToken == "" {
+		recordLoginSession(r, user, tokenString, loginSessionMethod(r, user))
 	}
 
 	expiresTime := time.Now().Add(expires).Add(sessionCookieBuffer)

@@ -482,6 +482,7 @@ func loginWithOidcUser(w http.ResponseWriter, r *http.Request, username string, 
 		}
 		return http.StatusInternalServerError, fmt.Errorf("failed to generate authentication token for user %s: %v", username, err)
 	}
+	recordLoginSession(r, user, tokenString, string(users.LoginMethodOidc))
 
 	// Add 30 minutes buffer so expired token doesn't get automatically deleted by the browser
 	// This allows backend to identify expired sessions and provide better user feedback

@@ -20,6 +20,9 @@
     <div v-if="showPasskeys" class="card-content profile-passkeys">
       <PasskeySettings />
     </div>
+    <div v-if="showLoginSessions" class="card-content profile-login-sessions">
+      <LoginSessions />
+    </div>
     <br />
   </div>
 </template>
@@ -29,6 +32,7 @@ import { notify } from "@/notify";
 import { mutations, state } from "@/store";
 import UserProfilePreferences from "@/components/settings/UserProfilePreferences.vue";
 import PasskeySettings from "@/components/settings/PasskeySettings.vue";
+import LoginSessions from "@/components/settings/LoginSessions.vue";
 import { globalVars, settings } from "@/utils/constants";
 import {
   sectionsFromFlatUser,
@@ -46,6 +50,7 @@ export default {
   components: {
     UserProfilePreferences,
     PasskeySettings,
+    LoginSessions,
   },
   data() {
     return {
@@ -68,6 +73,10 @@ export default {
     // account section of the advanced profile.
     showPasskeys() {
       if (!globalVars.passkeyAvailable) return false;
+      return this.basicSettings || this.activeSectionKey === "accountOptions";
+    },
+    showLoginSessions() {
+      if (globalVars.noAuth) return false;
       return this.basicSettings || this.activeSectionKey === "accountOptions";
     },
     preferencesMode() {

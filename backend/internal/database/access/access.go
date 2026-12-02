@@ -1702,7 +1702,26 @@ func (s *Storage) UpdateRulePath(sourcePath string, oldPath, newPath utils.Index
 // RevokeToken immediately invalidates a token: the owner mapping is removed and
 // the hash is persisted as revoked with timestamp 0 (no grace window).
 func (s *Storage) RevokeToken(tokenString string) error {
-	tokenHash := utils.HashSHA256(tokenString)
+	return s.RevokeTokenHash(utils.HashSHA256(tokenString))
+}
+
+// SessionTokenHashesForUser returns the hashes of every registered session token
+// owned by userID, including sessions that have no login-session record.
+func (s *Storage) SessionTokenHashesForUser(userID uint64) []string {
+	s.mux.RLock()
+	defer s.mux.RUnlock()
+	var hashes []string
+	for hash, info := range s.HashedTokens {
+		if info.IsSession && info.UserID == userID {
+			hashes = append(hashes, hash)
+		}
+	}
+	return hashes
+}
+
+// RevokeTokenHash is RevokeToken for callers that only hold the token's hash,
+// such as login-session management, which never stores the token itself.
+func (s *Storage) RevokeTokenHash(tokenHash string) error {
 	var rollback tokenRevokeRollback
 	s.mux.Lock()
 	rollback.capture(s, tokenHash)
