@@ -627,6 +627,7 @@
     "passkeyAdded": "Passkey added successfully!",
     "passkeyAddFailed": "Failed to add passkey",
     "passkeyDeleted": "Passkey deleted.",
+    "passkeyDeleteConfirm": "Delete the passkey \"{name}\"? You will no longer be able to sign in with it.",
     "passkeyDeleteFailed": "Failed to delete passkey",
     "created": "Created",
     "lastUsed": "Last used",

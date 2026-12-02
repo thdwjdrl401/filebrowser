@@ -504,18 +504,26 @@ func PrepForFrontend(u users.User) users.User {
 	u.TOTPNonce = ""
 	u.PinnedItems = nil
 	u.Locale = NormalizeLocaleForFrontend(u.Locale)
-	for i := range u.PasskeyCredentials {
-		u.PasskeyCredentials[i].PublicKey = ""
-		u.PasskeyCredentials[i].AttestationType = ""
-		u.PasskeyCredentials[i].AttestationFormat = ""
-		u.PasskeyCredentials[i].Flags = users.WebAuthnCredentialFlags{}
-		u.PasskeyCredentials[i].SignCount = 0
-		u.PasskeyCredentials[i].ClientDataJSON = ""
-		u.PasskeyCredentials[i].ClientDataHash = ""
-		u.PasskeyCredentials[i].AuthenticatorData = ""
-		u.PasskeyCredentials[i].PublicKeyAlg = 0
-		u.PasskeyCredentials[i].AttestationObj = ""
+	// Build a separate list for the response: the stored credentials keep their
+	// keys, and the copy goes on FrontendUser, which is what the handlers render.
+	// User.PasskeyCredentials shadows the embedded field of the same name, so
+	// without this the passkey list never reaches the client.
+	safePasskeys := make([]users.WebAuthnCredential, len(u.PasskeyCredentials))
+	for i, c := range u.PasskeyCredentials {
+		c.PublicKey = ""
+		c.AttestationType = ""
+		c.AttestationFormat = ""
+		c.Flags = users.WebAuthnCredentialFlags{}
+		c.SignCount = 0
+		c.ClientDataJSON = ""
+		c.ClientDataHash = ""
+		c.AuthenticatorData = ""
+		c.PublicKeyAlg = 0
+		c.AttestationObj = ""
+		safePasskeys[i] = c
 	}
+	u.PasskeyCredentials = safePasskeys
+	u.NonAdminEditable.PasskeyCredentials = safePasskeys
 	return u
 }
 

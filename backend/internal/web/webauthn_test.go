@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -129,5 +130,36 @@ func TestPasskeyRequiredAfterPassword(t *testing.T) {
 	settings.Config.Auth.Methods.PasskeyAuth.Passwordless = true
 	if passkeyRequiredAfterPassword(withPasskey) {
 		t.Error("with passwordless, the password alone must be enough")
+	}
+}
+
+func TestPrepForFrontend_ListsPasskeysWithoutKeys(t *testing.T) {
+	stored := []users.WebAuthnCredential{{ID: "cred-1", Name: "MacBook", PublicKey: "key", AttestationObj: "obj", SignCount: 3}}
+	u := users.User{}
+	u.Username = "owner"
+	u.PasskeyCredentials = stored
+
+	out := PrepForFrontend(u)
+
+	body, err := json.Marshal(out.FrontendUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rendered struct {
+		PasskeyCredentials []map[string]any `json:"passkeyCredentials"`
+	}
+	if err = json.Unmarshal(body, &rendered); err != nil {
+		t.Fatal(err)
+	}
+	if len(rendered.PasskeyCredentials) != 1 || rendered.PasskeyCredentials[0]["name"] != "MacBook" || rendered.PasskeyCredentials[0]["id"] != "cred-1" {
+		t.Fatalf("rendered passkeys = %v, want the MacBook entry", rendered.PasskeyCredentials)
+	}
+	for _, secretField := range []string{"publicKey", "attestationObject", "signCount"} {
+		if v, ok := rendered.PasskeyCredentials[0][secretField]; ok && v != "" && v != float64(0) {
+			t.Errorf("rendered passkey exposes %s = %v", secretField, v)
+		}
+	}
+	if stored[0].PublicKey != "key" || stored[0].SignCount != 3 {
+		t.Errorf("PrepForFrontend changed the stored credential: %+v", stored[0])
 	}
 }

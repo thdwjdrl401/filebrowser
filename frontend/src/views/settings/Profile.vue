@@ -17,6 +17,9 @@
         />
       </div>
     </form>
+    <div v-if="showPasskeys" class="card-content profile-passkeys">
+      <PasskeySettings />
+    </div>
     <br />
   </div>
 </template>
@@ -25,7 +28,8 @@
 import { notify } from "@/notify";
 import { mutations, state } from "@/store";
 import UserProfilePreferences from "@/components/settings/UserProfilePreferences.vue";
-import { settings } from "@/utils/constants";
+import PasskeySettings from "@/components/settings/PasskeySettings.vue";
+import { globalVars, settings } from "@/utils/constants";
 import {
   sectionsFromFlatUser,
   applySectionsToFlatUser,
@@ -41,6 +45,7 @@ export default {
   name: "profileSettings",
   components: {
     UserProfilePreferences,
+    PasskeySettings,
   },
   data() {
     return {
@@ -58,6 +63,12 @@ export default {
       const activeView = state.activeSettingsView || "";
       if (activeView === "profile-main") return true;
       return activeView.startsWith("profile-") && !this.showAdvancedProfile;
+    },
+    // Passkeys sit with the account options: on the basic page and on the
+    // account section of the advanced profile.
+    showPasskeys() {
+      if (!globalVars.passkeyAvailable) return false;
+      return this.basicSettings || this.activeSectionKey === "accountOptions";
     },
     preferencesMode() {
       return this.basicSettings ? "basic" : "full";

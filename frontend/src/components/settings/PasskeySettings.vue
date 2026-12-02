@@ -11,7 +11,7 @@
             {{ $t("profileSettings.created") }} {{ formatDate(pk.createdAt) }}<span v-if="pk.lastUsedAt" class="passkey-last-used">{{ $t("profileSettings.lastUsed") }} {{ formatDate(pk.lastUsedAt) }}</span>
           </span>
         </div>
-        <button type="button" class="button button--flat button--red" @click="deletePasskey(pk.id)">
+        <button type="button" class="button button--flat button--red" @click="deletePasskey(pk)">
           {{ $t("general.delete") }}
         </button>
       </div>
@@ -28,7 +28,7 @@
 
 <script>
 import { notify } from "@/notify";
-import { state } from "@/store";
+import { mutations, state } from "@/store";
 import { authApi } from "@/api";
 import { isPasskeyActorPasswordCancelled } from "@/api/auth.js";
 
@@ -65,7 +65,33 @@ export default {
         this.addingPasskey = false;
       }
     },
-    async deletePasskey(id) {
+    deletePasskey(pk) {
+      mutations.showPrompt({
+        name: "generic",
+        props: {
+          title: this.$t("general.delete"),
+          body: this.$t("profileSettings.passkeyDeleteConfirm", {
+            name: pk.name || this.$t("profileSettings.passkeyDefaultName"),
+          }),
+          buttons: [
+            {
+              label: this.$t("general.cancel"),
+              className: "button--grey",
+              action: () => mutations.closeTopPrompt(),
+            },
+            {
+              label: this.$t("general.delete"),
+              className: "button--red",
+              action: async () => {
+                mutations.closeTopPrompt();
+                await this.removePasskey(pk.id);
+              },
+            },
+          ],
+        },
+      });
+    },
+    async removePasskey(id) {
       try {
         await authApi.deletePasskeyCredential(id);
         notify.showSuccessToast(this.$t("profileSettings.passkeyDeleted"));

@@ -798,6 +798,7 @@
     "passkeyAdded": "패스키가 성공적으로 추가되었습니다!",
     "passkeyAddFailed": "패스키 추가 실패",
     "passkeyDeleted": "패스키가 삭제되었습니다.",
+    "passkeyDeleteConfirm": "패스키 \"{name}\"을(를) 삭제할까요? 삭제하면 이 패스키로 로그인할 수 없습니다.",
     "passkeyDeleteFailed": "패스키 삭제 실패",
     "created": "생성일",
     "lastUsed": "마지막 사용",
