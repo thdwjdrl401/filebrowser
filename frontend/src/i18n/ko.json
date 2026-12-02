@@ -7,6 +7,8 @@
     "moveFile": "파일 이동",
     "selectMultiple": "다중 선택",
     "switchView": "보기 전환",
+    "hideItem": "숨기기",
+    "unhideItem": "숨김 해제",
     "copyDownloadLinkToClipboard": "다운로드 링크를 클립보드에 복사",
     "generateNewOtp": "새로운 2단계 인증 코드 재설정 및 생성",
     "pauseAll": "모두 일시 중지",

@@ -154,6 +154,12 @@
           @action="showRenamePrompt"
         />
         <action
+          v-if="showHideToggle"
+          :icon="selectedIsHidden ? 'visibility' : 'visibility_off'"
+          :label="selectedIsHidden ? $t('buttons.unhideItem') : $t('buttons.hideItem')"
+          @action="toggleItemHidden"
+        />
+        <action
           v-if="showCopy"
           icon="file_copy"
           :label="$t('buttons.copyFile')"
@@ -442,6 +448,13 @@ export default {
     showRename() {
       if (this.showLimitedOptions) return false;
       return !this.showCreate && this.selectedCount === 1 && this.permissions.modify && !this.isSearchActive;
+    },
+    selectedIsHidden() {
+      return (this.firstSelected?.name || "").startsWith(".");
+    },
+    showHideToggle() {
+      // Hiding renames the item with a leading dot, so it needs what rename needs.
+      return this.showRename && !!this.firstSelected?.name;
     },
     showPinAction() {
       if (this.showLimitedOptions) return false;
@@ -794,6 +807,29 @@ export default {
           item: this.selectedCount === 1 ? this.firstSelected : state.req
         },
       });
+    },
+    async toggleItemHidden() {
+      const item = this.firstSelected;
+      mutations.closeHovers();
+      if (!item?.name) return;
+      // An item is hidden when its name starts with a dot.
+      const newName = this.selectedIsHidden ? item.name.replace(/^\.+/, "") : `.${item.name}`;
+      if (!newName) return;
+      const sourcePath = item.path.replace(/[/\\]+$/, "");
+      const newPath = `${sourcePath.substring(0, sourcePath.lastIndexOf("/"))}/${newName}`;
+      const items = [{ from: item.path, fromSource: item.source, to: newPath, toSource: item.source }];
+      try {
+        if (getters.isShare()) {
+          await resourcesApi.moveCopyPublic(state.shareInfo.hash, items, "move");
+        } else {
+          await resourcesApi.moveCopy(items, "move");
+        }
+        notify.showSuccessToast(this.$t("prompts.renameSuccess"));
+        mutations.resetSelected();
+        mutations.setReload(true);
+      } catch (error) {
+        notify.showError(error?.failed?.[0]?.message || error?.message || this.$t("prompts.renameFailed"));
+      }
     },
     showRenamePrompt() {
       mutations.closeHovers();

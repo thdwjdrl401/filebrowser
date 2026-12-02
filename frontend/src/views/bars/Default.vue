@@ -19,14 +19,23 @@
       />
     </div>
     <title v-if="!showSearch" class="topTitle">{{ getTopTitle }}</title>
-    <action
-      v-if="showHeaderSwitchView && !disableNavButtons"
-      class="menu-button"
-      :icon="viewIcon"
-      :label="viewModeActionLabel"
-      @action="switchView"
-      :disabled="viewModeChangeLocked"
-    />
+    <div v-if="showHeaderSwitchView && !disableNavButtons" class="header-actions">
+      <action
+        v-if="showHiddenToggle"
+        class="menu-button"
+        :icon="hiddenToggleIcon"
+        :label="hiddenToggleLabel"
+        @action="toggleHidden"
+        :disabled="hiddenToggleLocked"
+      />
+      <action
+        class="menu-button"
+        :icon="viewIcon"
+        :label="viewModeActionLabel"
+        @action="switchView"
+        :disabled="viewModeChangeLocked"
+      />
+    </div>
     <template v-else>
       <action
         class="overflow-menu-button"
@@ -126,6 +135,21 @@ export default {
     viewModeChangeLocked() {
       return getters.viewModeChangeLocked();
     },
+    showHiddenToggle() {
+      return this.isListingView && !this.disableNavButtons && getters.isLoggedIn() && !getters.isShare();
+    },
+    hiddenToggleIcon() {
+      return state.user?.showHidden ? "visibility" : "visibility_off";
+    },
+    hiddenToggleLocked() {
+      return !getters.isAdmin() && !!state.enforcedUserDefaults?.listing?.showHidden;
+    },
+    hiddenToggleLabel() {
+      if (this.hiddenToggleLocked) {
+        return this.$t("profileSettings.enforcedByAdmin");
+      }
+      return this.$t("profileSettings.showHiddenFiles");
+    },
     viewModeActionLabel() {
       if (this.viewModeChangeLocked) {
         return this.$t("profileSettings.enforcedByAdmin");
@@ -205,6 +229,15 @@ export default {
       const newViewMode = this.resolveViewModeForFamily(baseMode);
       mutations.updateDisplayPreferences({ viewMode: newViewMode });
       void mutations.updateCurrentUser({ viewMode: newViewMode });
+    },
+    async toggleHidden() {
+      mutations.closeHovers();
+      try {
+        await mutations.updateCurrentUser({ showHidden: !state.user?.showHidden });
+      } catch {
+        return; // updateCurrentUser restored the setting and showed the error
+      }
+      mutations.setReload(true);
     },
     multiAction() {
       const cv = getters.currentView();
@@ -300,6 +333,12 @@ header {
   color: #546e7a;
 }
 
+
+/* The hidden-files toggle and the switch-view button sit together at the end of the bar. */
+.header-actions {
+  display: flex;
+  align-items: center;
+}
 
 .search-bar-container {
   display: flex;

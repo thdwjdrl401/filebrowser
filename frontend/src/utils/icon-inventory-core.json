@@ -31,7 +31,6 @@
   "cloud_upload",
   "code",
   "code_xml",
-  "compact",
   "contacts",
   "content_copy",
   "content_paste",
@@ -101,7 +100,6 @@
   "license",
   "link",
   "link_off",
-  "list",
   "list_alt",
   "local_cafe",
   "local_parking",
@@ -177,6 +175,7 @@
   "view_list",
   "view_module",
   "visibility",
+  "visibility_off",
   "volume_up",
   "warning",
   "water_drop"

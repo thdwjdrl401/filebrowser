@@ -183,6 +183,8 @@
     "moveFile": "Move file",
     "selectMultiple": "Select multiple",
     "switchView": "Switch view",
+    "hideItem": "Hide",
+    "unhideItem": "Unhide",
     "pauseAll": "Pause all",
     "resumeAll": "Resume all",
     "clearCompleted": "Clear completed",
