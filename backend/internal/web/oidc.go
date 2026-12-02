@@ -381,9 +381,37 @@ func oidcCallbackHandler(w http.ResponseWriter, r *http.Request, d *Context) (in
 		return http.StatusInternalServerError, fmt.Errorf("no valid username found for identifier '%v'", oidcCfg.UserIdentifier)
 	}
 
+	if oidcCfg.UserIdentifier == "email" && oidcEmailUnverified(userdata.Claims) {
+		logger.Warningf("OIDC: email %s is not verified by the provider. Access denied.", loginUsername)
+		return http.StatusForbidden, fmt.Errorf("email %s is not verified by the identity provider", loginUsername)
+	}
+
 	// Proceed to log the user in with the OIDC data
 	// userdata struct now contains info from either verified ID token or UserInfo endpoint
 	return loginWithOidcUser(w, r, loginUsername, userdata.Groups, postLoginRedirect)
+}
+
+// oidcEmailUnverified reports whether the provider explicitly marked the email as
+// unverified. A missing claim is not treated as unverified.
+func oidcEmailUnverified(claims map[string]any) bool {
+	switch v := claims["email_verified"].(type) {
+	case bool:
+		return !v
+	case string:
+		return strings.EqualFold(strings.TrimSpace(v), "false")
+	}
+	return false
+}
+
+// oidcUserListed reports whether username is in list, ignoring case and surrounding spaces.
+func oidcUserListed(list []string, username string) bool {
+	username = strings.TrimSpace(username)
+	for _, entry := range list {
+		if strings.EqualFold(strings.TrimSpace(entry), username) {
+			return true
+		}
+	}
+	return false
 }
 
 // mergeMissingOidcClaims copies claims from from into userdata when absent after UserInfo fallback.
@@ -404,6 +432,13 @@ func mergeMissingOidcClaims(userdata *userInfo, from map[string]any) {
 func loginWithOidcUser(w http.ResponseWriter, r *http.Request, username string, groups []string, postLoginRedirect string) (int, error) {
 	oidcCfg := settings.Config.Auth.Methods.OidcAuth
 
+	// Check the user allow-list (if allowedUsers is configured). Runs before
+	// auto-create so denied users leave no account behind.
+	if len(oidcCfg.AllowedUsers) > 0 && !oidcUserListed(oidcCfg.AllowedUsers, username) {
+		logger.Warningf("User %s is not in allowedUsers. Access denied.", username)
+		return http.StatusForbidden, fmt.Errorf("user %s is not authorized to access this application", username)
+	}
+
 	// Check if user is in required groups (if userGroups is configured)
 	if len(oidcCfg.UserGroups) > 0 {
 		userInAllowedGroup := false
@@ -423,6 +458,9 @@ func loginWithOidcUser(w http.ResponseWriter, r *http.Request, username string, 
 	isAdmin := isAdminFromGroups(oidcCfg.AdminGroup, groups)
 	if isAdmin {
 		logger.Debugf("User %s is in admin group %s, granting admin privileges.", username, oidcCfg.AdminGroup)
+	} else if oidcUserListed(oidcCfg.AdminUsers, username) {
+		isAdmin = true
+		logger.Debugf("User %s is in adminUsers, granting admin privileges.", username)
 	}
 
 	logger.Debugf("Successfully authenticated OIDC username: %s isAdmin: %v", username, isAdmin)

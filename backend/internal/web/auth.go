@@ -121,6 +121,12 @@ func getOrCreateAuthenticatedUser(username string, loginMethod users.LoginMethod
 			return nil, err
 		}
 	}
+	// Verify login method matches before syncing anything, so a login that is
+	// rejected here cannot change the admin flag or groups of the existing account.
+	if userValue.LoginMethod != loginMethod {
+		logger.Debugf("login rejected: user %q attempted %s login but account loginMethod is %q", username, loginMethod, userValue.LoginMethod)
+		return nil, errors.ErrWrongLoginMethod
+	}
 	// Sync admin from current group membership when the auth source sent groups.
 	if groupsPresent {
 		if userValue.Permissions.Admin != isAdmin {
@@ -130,11 +136,6 @@ func getOrCreateAuthenticatedUser(username string, loginMethod users.LoginMethod
 				return nil, err
 			}
 		}
-	}
-	// Verify login method matches
-	if userValue.LoginMethod != loginMethod {
-		logger.Debugf("login rejected: user %q attempted %s login but account loginMethod is %q", username, loginMethod, userValue.LoginMethod)
-		return nil, errors.ErrWrongLoginMethod
 	}
 	// Sync IdP groups into access-control GroupMap (write-through). Skip when the
 	// token/response omitted groups so a missing claim cannot wipe memberships.
@@ -225,7 +226,7 @@ func loginHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, erro
 	if passwordUser && enforcedOtp && missingOtp {
 		return http.StatusForbidden, errors.ErrNoTotpConfigured
 	}
-	if d.User.HasPasskeyMFA() && d.User.TOTPSecret == "" {
+	if passkeyRequiredAfterPassword(d.User) {
 		return http.StatusForbidden, errors.ErrPasskeyMFARequired
 	}
 	if passwordUser && d.User.RequirePasswordChange {

@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"testing"
@@ -279,5 +280,56 @@ func TestOidcRedirectURLWithoutTrustProxyHeaders(t *testing.T) {
 	want := "http://filebrowser.example.com/files/api/auth/oidc/callback"
 	if got != want {
 		t.Fatalf("OidcRedirectURL = %q, want %q", got, want)
+	}
+}
+
+func TestOidcUserListed(t *testing.T) {
+	list := []string{"Owner@Example.com", " second@example.com "}
+	for _, name := range []string{"owner@example.com", "OWNER@EXAMPLE.COM", "second@example.com", " owner@example.com"} {
+		if !oidcUserListed(list, name) {
+			t.Errorf("oidcUserListed(%q) = false, want true", name)
+		}
+	}
+	for _, name := range []string{"", "owner@example.co", "owner@example.com.evil.test", "other@example.com"} {
+		if oidcUserListed(list, name) {
+			t.Errorf("oidcUserListed(%q) = true, want false", name)
+		}
+	}
+	if oidcUserListed(nil, "owner@example.com") {
+		t.Error("an empty list must not match")
+	}
+}
+
+func TestOidcEmailUnverified(t *testing.T) {
+	cases := []struct {
+		claims map[string]any
+		want   bool
+	}{
+		{map[string]any{"email_verified": false}, true},
+		{map[string]any{"email_verified": "false"}, true},
+		{map[string]any{"email_verified": true}, false},
+		{map[string]any{"email_verified": "true"}, false},
+		{map[string]any{}, false},
+	}
+	for _, c := range cases {
+		if got := oidcEmailUnverified(c.claims); got != c.want {
+			t.Errorf("oidcEmailUnverified(%v) = %v, want %v", c.claims, got, c.want)
+		}
+	}
+}
+
+func TestLoginWithOidcUser_AllowedUsers(t *testing.T) {
+	orig := settings.Config.Auth.Methods.OidcAuth
+	t.Cleanup(func() { settings.Config.Auth.Methods.OidcAuth = orig })
+	settings.Config.Auth.Methods.OidcAuth.AllowedUsers = []string{"owner@example.com"}
+
+	req := httptest.NewRequest("GET", "/api/auth/oidc/callback", nil)
+	rec := httptest.NewRecorder()
+	status, err := loginWithOidcUser(rec, req, "stranger@example.com", nil, "/")
+	if status != http.StatusForbidden || err == nil {
+		t.Fatalf("status = %d err = %v, want 403 with an error", status, err)
+	}
+	if rec.Header().Get("Set-Cookie") != "" {
+		t.Errorf("a denied login must not set a cookie, got %q", rec.Header().Get("Set-Cookie"))
 	}
 }

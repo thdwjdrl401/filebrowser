@@ -159,6 +159,8 @@ type OidcConfig struct {
 	ClientSecret string                `json:"clientSecret"` // secret: client secret of the OIDC application
 	IssuerUrl    string                `json:"issuerUrl"`    // authorization URL of the OIDC provider
 	Scopes       string                `json:"scopes"`       // scopes to request from the OIDC provider
+	AllowedUsers []string              `json:"allowedUsers"` // if set, only these usernames (the userIdentifier value, e.g. an email) are allowed to log in. Use with providers that send no groups, such as Google.
+	AdminUsers   []string              `json:"adminUsers"`   // usernames (the userIdentifier value) that are granted admin privileges
 	Provider     *oidc.Provider        `json:"-"`            // OIDC provider
 	Verifier     *oidc.IDTokenVerifier `json:"-"`            // OIDC verifier
 }
