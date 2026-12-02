@@ -137,6 +137,7 @@ func (s *Scanner) runFullScanRoot() {
 	config := Options{
 		Recursive:     false,
 		IsRoutineScan: true,
+		ShowHidden:    true,
 	}
 
 	// Reset counters and initialize state for full scan
@@ -249,6 +250,7 @@ func (s *Scanner) runFullScanChild() {
 	config := Options{
 		Recursive:     true,
 		IsRoutineScan: true,
+		ShowHidden:    true,
 	}
 
 	// Reset counters and initialize state for full scan
@@ -620,6 +622,7 @@ func (s *Scanner) checkFolderModtime(folderPath string) (bool, error) {
 		opts := Options{
 			Recursive:     false, // Don't recurse - we're checking each folder individually
 			IsRoutineScan: true,
+			ShowHidden:    true,
 		}
 
 		dirInfo, err := s.idx.GetDirInfo(dir, info, folderPath, opts, s)

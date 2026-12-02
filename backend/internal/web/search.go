@@ -94,6 +94,9 @@ func searchHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, err
 		}
 	}
 
+	// The index holds hidden items so folder sizes include them; results follow the user's setting.
+	searchOptions.parsed.HideHidden = !d.User.ShowHidden
+
 	var response []*indexing.SearchResult
 	if len(searchOptions.sources) == 1 {
 		index := indexing.GetIndex(searchOptions.sources[0])

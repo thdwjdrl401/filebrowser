@@ -22,6 +22,8 @@ type SearchOptions struct {
 	MatchAllTerms bool
 	// Quoted is true when the search query was a double-quoted phrase; spaces are kept literal in name matching.
 	Quoted bool
+	// HideHidden leaves out items that are hidden or sit inside a hidden folder below the search scope.
+	HideHidden bool
 }
 
 // BuildSearchOptionsFromQuery merges optional repeated literal terms (HTTP "terms" parameters) with structured filter text ("query" prefix).

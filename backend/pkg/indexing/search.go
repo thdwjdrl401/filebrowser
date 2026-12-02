@@ -99,6 +99,10 @@ func (idx *Index) SearchParsed(baseOpts iteminfo.SearchOptions, scope string, so
 		}
 
 		matches := itemMatchesSearchFilters(item, isDir, searchOptions, largest, nameGlobPatterns)
+		// Checked before counting so hidden rows do not use up the result limit.
+		if matches && searchOptions.HideHidden && HasHiddenSegment(strings.TrimPrefix(path, scope)) {
+			matches = false
+		}
 
 		if matches {
 			resType := mimeType
@@ -271,6 +275,9 @@ func SearchMultiSourcesParsed(baseOpts iteminfo.SearchOptions, sources []string,
 		}
 
 		matches := itemMatchesSearchFilters(item, isDir, searchOptions, largest, nameGlobPatterns)
+		if matches && searchOptions.HideHidden && HasHiddenSegment(strings.TrimPrefix(path, normalizedScopes[source])) {
+			matches = false
+		}
 
 		if matches {
 			resType := mimeType

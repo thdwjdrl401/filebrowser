@@ -415,8 +415,8 @@ func TestProcessFileItem_CachedMetadataReuse(t *testing.T) {
 }
 
 // TestGetDirInfoCore_IndexableListing verifies the second listing returned by
-// GetDirInfoCore contains only items indexing would persist (hidden and
-// viewable-only entries are displayed but not indexed), and that
+// GetDirInfoCore contains only items indexing would persist (viewable-only
+// entries are displayed but not indexed; hidden entries are indexed), and that
 // persistDirectoryListing writes exactly those rows plus the folder size.
 func TestGetDirInfoCore_IndexableListing(t *testing.T) {
 	if indexDB == nil {
@@ -491,33 +491,33 @@ func TestGetDirInfoCore_IndexableListing(t *testing.T) {
 	if indexable == nil {
 		t.Fatal("expected non-nil indexable listing")
 	}
-	if len(indexable.Files) != 1 || indexable.Files[0].Name != "visible.txt" {
-		names := make([]string, 0, len(indexable.Files))
-		for _, f := range indexable.Files {
-			names = append(names, f.Name)
-		}
-		t.Fatalf("expected only visible.txt in indexable listing, got %v", names)
+	indexableNames := make(map[string]bool, len(indexable.Files))
+	for _, f := range indexable.Files {
+		indexableNames[f.Name] = true
 	}
-	if indexable.Size != 4 {
-		t.Errorf("expected indexable size 4 (visible.txt only), got %d", indexable.Size)
+	if len(indexableNames) != 2 || !indexableNames["visible.txt"] || !indexableNames[".hidden.txt"] {
+		t.Fatalf("expected visible.txt and .hidden.txt in indexable listing, got %v", indexableNames)
+	}
+	if indexable.Size != 8 {
+		t.Errorf("expected indexable size 8 (visible.txt and .hidden.txt), got %d", indexable.Size)
 	}
 
 	// Persisting must write only indexable rows and set the folder size.
 	idx.persistDirectoryListing("/", indexable, opts)
 
-	if size, ok := idx.GetFolderSize("/"); !ok || size != 4 {
-		t.Errorf("expected folder size 4, got %d (ok=%v)", size, ok)
+	if size, ok := idx.GetFolderSize("/"); !ok || size != 8 {
+		t.Errorf("expected folder size 8, got %d (ok=%v)", size, ok)
 	}
 	meta, exists := idx.GetMetadataInfo("/", true, false)
 	if !exists {
 		t.Fatal("expected indexed directory metadata after persist")
 	}
-	if len(meta.Files) != 1 || meta.Files[0].Name != "visible.txt" {
-		names := make([]string, 0, len(meta.Files))
-		for _, f := range meta.Files {
-			names = append(names, f.Name)
-		}
-		t.Fatalf("expected only visible.txt indexed, got %v", names)
+	indexedNames := make(map[string]bool, len(meta.Files))
+	for _, f := range meta.Files {
+		indexedNames[f.Name] = true
+	}
+	if len(indexedNames) != 2 || !indexedNames["visible.txt"] || !indexedNames[".hidden.txt"] {
+		t.Fatalf("expected visible.txt and .hidden.txt indexed, got %v", indexedNames)
 	}
 }
 

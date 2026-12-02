@@ -75,6 +75,7 @@ type duplicatesOptions struct {
 	minSize      int64
 	useChecksum  bool
 	username     string
+	showHidden   bool
 }
 
 // duplicateProcessingStats tracks resource usage during duplicate search
@@ -202,7 +203,7 @@ func duplicatesHandler(w http.ResponseWriter, r *http.Request, d *Context) (int,
 
 	// Generate cache key from all input parameters that affect results
 	// Checksums are always enabled, so cache key doesn't need to include that flag
-	cacheKey := fmt.Sprintf("%s:%s:%s:%d", index.Path, opts.combinedPath, opts.username, opts.minSize)
+	cacheKey := fmt.Sprintf("%s:%s:%s:%d:%t", index.Path, opts.combinedPath, opts.username, opts.minSize, opts.showHidden)
 
 	// Check cache first (before acquiring mutex)
 	if cachedResults, ok := duplicateResultsCache.Get(cacheKey); ok {
@@ -339,6 +340,9 @@ func findDuplicatesInIndex(index *indexing.Index, opts *duplicatesOptions, stats
 
 			// Filter files by permission early, before any processing
 			files = filterFilesByPermission(files, index, opts.username)
+			if !opts.showHidden {
+				files = filterHiddenFiles(files, opts.combinedPath)
+			}
 			if len(files) < 2 {
 				// Clear entry if filtered out to free memory
 				delete(filesBySize, size)
@@ -621,6 +625,7 @@ func prepDuplicatesOptions(r *http.Request, d *Context) (*duplicatesOptions, err
 		minSize:      minSize,
 		useChecksum:  useChecksum,
 		username:     d.User.Username,
+		showHidden:   d.User.ShowHidden,
 	}, nil
 }
 
@@ -965,6 +970,18 @@ func groupFilesByType(files []*iteminfo.FileInfo) map[string][]*iteminfo.FileInf
 		grouped[file.Type] = append(grouped[file.Type], file)
 	}
 	return grouped
+}
+
+// filterHiddenFiles drops files that are hidden or sit inside a hidden folder below scope.
+// The scope itself may be under a hidden folder (a user home such as /.users/name).
+func filterHiddenFiles(files []*iteminfo.FileInfo, scope string) []*iteminfo.FileInfo {
+	filtered := make([]*iteminfo.FileInfo, 0, len(files))
+	for _, file := range files {
+		if !indexing.HasHiddenSegment(strings.TrimPrefix(file.Path, scope)) {
+			filtered = append(filtered, file)
+		}
+	}
+	return filtered
 }
 
 // filterFilesByPermission filters files to only include those the user is permitted to access

@@ -1035,12 +1035,14 @@ func (idx *Index) GetDirInfoCore(dirInfo *os.File, stat os.FileInfo, indexPath s
 	var indexableSize int64
 	fileInfos := []iteminfo.ExtendedItemInfo{}
 	dirInfos := []iteminfo.ItemInfo{}
-	// Items indexing would persist: API listings may include viewable-only or
-	// hidden entries that RefreshDirectory (ShowHidden=false) never indexes.
+	// Items indexing would persist: API listings may include viewable-only
+	// entries that are not indexed, and leave out hidden entries that are.
 	collectIndexable := opts.CheckViewable && !opts.Recursive && scanner == nil && !opts.SkipExtendedAttrs
 	var indexableFiles []iteminfo.ExtendedItemInfo
 	var indexableFolders []iteminfo.ItemInfo
 	processedCount := 0
+	// Items that count toward this directory, including hidden ones left out of the listing.
+	contentCount := 0
 	hasPreview := false
 	indexableHasPreview := false
 
@@ -1058,10 +1060,9 @@ func (idx *Index) GetDirInfoCore(dirInfo *os.File, stat os.FileInfo, indexPath s
 		// Check if item should be skipped
 		shouldSkip := false
 
-		// Check hidden files
-		if !opts.ShowHidden && hidden {
-			shouldSkip = true
-		}
+		// Hidden items are left out of the returned listing unless ShowHidden is set,
+		// but they still count toward folder sizes and are still indexed.
+		displayItem := opts.ShowHidden || !hidden
 
 		// Check root include rules
 		if !shouldSkip && indexPath == "/" && !idx.shouldInclude(subfileBaseName) {
@@ -1078,7 +1079,7 @@ func (idx *Index) GetDirInfoCore(dirInfo *os.File, stat os.FileInfo, indexPath s
 			} else {
 				shouldSkip = isSkipped
 			}
-			itemIndexable = !hidden && !isSkipped
+			itemIndexable = !isSkipped
 		}
 		if shouldSkip {
 			continue
@@ -1096,7 +1097,10 @@ func (idx *Index) GetDirInfoCore(dirInfo *os.File, stat os.FileInfo, indexPath s
 					indexableSize += size
 				}
 			}
-			dirInfos = append(dirInfos, *itemInfo)
+			contentCount++
+			if displayItem {
+				dirInfos = append(dirInfos, *itemInfo)
+			}
 			if collectIndexable && itemIndexable {
 				indexableFolders = append(indexableFolders, *itemInfo)
 			}
@@ -1105,7 +1109,7 @@ func (idx *Index) GetDirInfoCore(dirInfo *os.File, stat os.FileInfo, indexPath s
 			}
 		} else {
 			itemInfo, size, shouldCount, bubblesUp := idx.processFileItem(file, indexPath, opts, scanner, cachedFiles)
-			if bubblesUp {
+			if bubblesUp && !hidden {
 				hasPreview = true
 				if itemIndexable {
 					indexableHasPreview = true
@@ -1118,7 +1122,10 @@ func (idx *Index) GetDirInfoCore(dirInfo *os.File, stat os.FileInfo, indexPath s
 				}
 			}
 			extItem := iteminfo.ExtendedItemInfo{ItemInfo: *itemInfo}
-			fileInfos = append(fileInfos, extItem)
+			contentCount++
+			if displayItem {
+				fileInfos = append(fileInfos, extItem)
+			}
 			if collectIndexable && itemIndexable {
 				indexableFiles = append(indexableFiles, extItem)
 			}
@@ -1141,7 +1148,7 @@ func (idx *Index) GetDirInfoCore(dirInfo *os.File, stat os.FileInfo, indexPath s
 		} else {
 			// In disk usage mode, check if directory has no actual content
 			// (processedCount will be 0 if truly empty)
-			isEmpty = (len(fileInfos) == 0 && len(dirInfos) == 0)
+			isEmpty = contentCount == 0
 		}
 
 		if isEmpty {
@@ -1450,6 +1457,7 @@ func (idx *Index) RefreshDirectory(indexPath string, recursive bool) error {
 		Recursive:     recursive,
 		IsRoutineScan: false,
 		CheckViewable: false,
+		ShowHidden:    true, // the index holds hidden items; listings filter them per user
 	}
 
 	_, _, err = idx.indexDirectory(indexPath, opts, nil)
@@ -1630,6 +1638,18 @@ func (idx *Index) SyncFolderSizesToDB() error {
 	}
 
 	return nil
+}
+
+// HasHiddenSegment reports whether any element of an index path starts with a dot.
+// An item inside a hidden folder is not marked hidden itself, so callers that hide
+// hidden items from results check the whole path.
+func HasHiddenSegment(indexPath string) bool {
+	for _, part := range strings.Split(indexPath, "/") {
+		if strings.HasPrefix(part, ".") && part != "." && part != ".." {
+			return true
+		}
+	}
+	return false
 }
 
 func IsHidden(realPath string) bool {
