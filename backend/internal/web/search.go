@@ -111,11 +111,24 @@ func searchHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, err
 
 	// Filter out items that are not permitted according to access rules and trim user scope from paths
 	filteredResponse := make([]*indexing.SearchResult, 0, len(response))
+	checkPrivateLinks := state.HasPrivateSpace() && !d.User.PrivateSpaceOpen
 	for _, result := range response {
 		index := indexing.GetIndex(result.Source)
 		combinedPath := searchOptions.combinedPath[result.Source]
+		// result.Path is already the full index path; check it as such so a scoped
+		// search cannot report what lies in a private space.
+		if !state.AccessPermittedFor(index.Path, utils.IndexPathFromNormalized(result.Path, true), d.User) {
+			continue
+		}
+		// The index follows symlinks, so a result can sit under a link that leads
+		// into a private space the request has not opened.
+		if checkPrivateLinks {
+			if resolved, resolveErr := filepath.EvalSymlinks(index.MakeAbsolutePath(result.Path)); resolveErr == nil && state.PrivateRealPathLocked(resolved, d.User) {
+				continue
+			}
+		}
 		indexPath := utils.JoinPathAsUnix(combinedPath, result.Path)
-		if !state.AccessPermitted(index.Path, utils.IndexPathFromNormalized(indexPath, true), d.User.Username) {
+		if !state.AccessPermittedFor(index.Path, utils.IndexPathFromNormalized(indexPath, true), d.User) {
 			continue // Silently skip this file/folder
 		}
 		// Remove the user scope from the path (modifying in place is safe - these are fresh allocations)

@@ -92,6 +92,73 @@ export async function logout() {
   }
 }
 
+// GET /api/auth/private (whether the private space is open for the current user)
+export async function getPrivateSpace() {
+  return await fetchJSON(getApiPath('auth/private'))
+}
+
+// POST /api/auth/private/keepalive (extends an open private space; never opens one)
+export async function keepPrivateSpaceOpen() {
+  return await fetchJSON(getApiPath('auth/private/keepalive'), { method: 'POST' })
+}
+
+// POST /api/auth/private/lock
+export async function lockPrivateSpace() {
+  return await fetchJSON(getApiPath('auth/private/lock'), { method: 'POST' })
+}
+
+async function privateSpaceResult(res) {
+  const body = await res.json().catch(() => ({}))
+  if (res.status !== 200) {
+    throw new Error(body.message || i18n.global.t('profileSettings.privateSpaceUnlockFailed'))
+  }
+  return body
+}
+
+// Opens the private space after verifying the user again: with a passkey when
+// they have one, otherwise with the account password. Resolves to the new
+// status, or to null when the user dismissed the prompt.
+export async function unlockPrivateSpace(status) {
+  if (status.canPasskey) {
+    const begin = await privateSpaceResult(await fetch(getApiPath('auth/private/begin'), {
+      method: 'POST',
+      credentials: 'same-origin',
+    }))
+    let credential
+    try {
+      credential = await navigator.credentials.get({ publicKey: preprocessPublicKeyOptions(begin.publicKey) })
+    } catch (err) {
+      if (err?.name === 'NotAllowedError' || err?.name === 'AbortError') {
+        return null
+      }
+      throw err
+    }
+    return await privateSpaceResult(await fetch(getApiPath('auth/private/finish', { session_id: begin.sessionID }), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(formatCredentialResponse(credential)),
+    }))
+  }
+  if (status.canPassword) {
+    let password
+    try {
+      password = await promptPasskeyActorPassword('profileSettings.privateSpacePasswordPrompt')
+    } catch (err) {
+      if (isPasskeyActorPasswordCancelled(err)) {
+        return null
+      }
+      throw err
+    }
+    return await privateSpaceResult(await fetch(getApiPath('auth/private/password'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-Password': encodeURIComponent(password) },
+    }))
+  }
+  throw new Error(i18n.global.t('profileSettings.privateSpaceNeedsPasskey'))
+}
+
 // GET /api/auth/sessions (the current user's signed-in devices)
 export async function listLoginSessions() {
   return await fetchJSON(getApiPath('auth/sessions'))

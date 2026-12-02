@@ -40,6 +40,44 @@ func svc() *Service {
 	return &Service{}
 }
 
+// userAccessGate and userChildAccessChecker are implemented by gates that can
+// check as the request's own user, not just a username. That is what lets a
+// request into a private space its login session has unlocked.
+type userAccessGate interface {
+	AccessPermittedFor(sourcePath string, indexPath utils.IndexPath, user *users.User) bool
+}
+
+// privateRealPathGate is implemented by gates that can tell whether a resolved
+// filesystem path is closed to the request's user as part of a private space.
+type privateRealPathGate interface {
+	PrivateRealPathLocked(realPath string, user *users.User) bool
+}
+
+func (s *Service) privateRealPathLocked(realPath string, user *users.User) bool {
+	if gate, ok := s.access.(privateRealPathGate); ok {
+		return gate.PrivateRealPathLocked(realPath, user)
+	}
+	return false
+}
+
+type userChildAccessChecker interface {
+	CheckChildItemAccessFor(response *iteminfo.FileInfo, idx *indexing.Index, user *users.User) error
+}
+
+func (s *Service) accessPermittedFor(sourcePath string, indexPath utils.IndexPath, user *users.User) bool {
+	if gate, ok := s.access.(userAccessGate); ok {
+		return gate.AccessPermittedFor(sourcePath, indexPath, user)
+	}
+	return s.accessPermitted(sourcePath, indexPath, user.Username)
+}
+
+func (s *Service) checkChildItemAccessFor(response *iteminfo.FileInfo, idx *indexing.Index, user *users.User) error {
+	if checker, ok := s.child.(userChildAccessChecker); ok {
+		return checker.CheckChildItemAccessFor(response, idx, user)
+	}
+	return s.checkChildItemAccess(response, idx, user.Username)
+}
+
 func (s *Service) accessPermitted(sourcePath string, indexPath utils.IndexPath, username string) bool {
 	if s.access == nil {
 		return true

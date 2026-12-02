@@ -163,3 +163,44 @@ func TestPrepForFrontend_ListsPasskeysWithoutKeys(t *testing.T) {
 		t.Errorf("PrepForFrontend changed the stored credential: %+v", stored[0])
 	}
 }
+
+func TestPrivatePasswordAttempts(t *testing.T) {
+	const userID = uint64(424242)
+	t.Cleanup(func() { clearPrivatePasswordAttempts(userID) })
+
+	for i := 1; i <= privatePasswordMaxFailures; i++ {
+		if !beginPrivatePasswordAttempt(userID) {
+			t.Fatalf("attempt %d must be allowed", i)
+		}
+	}
+	if beginPrivatePasswordAttempt(userID) {
+		t.Fatal("the attempt after the limit must be refused")
+	}
+	if !beginPrivatePasswordAttempt(userID + 1) {
+		t.Error("another user must not be affected")
+	}
+	clearPrivatePasswordAttempts(userID + 1)
+
+	// A correct password in time resets the count.
+	clearPrivatePasswordAttempts(userID)
+	for i := 1; i < privatePasswordMaxFailures; i++ {
+		beginPrivatePasswordAttempt(userID)
+	}
+	clearPrivatePasswordAttempts(userID)
+	if !beginPrivatePasswordAttempt(userID) {
+		t.Error("the count must start over after a correct password")
+	}
+}
+
+func TestPrivatePasswordAllowed(t *testing.T) {
+	password := &users.User{}
+	password.LoginMethod = users.LoginMethodPassword
+	oidc := &users.User{}
+	oidc.LoginMethod = users.LoginMethodOidc
+	if !privatePasswordAllowed(password) {
+		t.Error("a password account without a passkey may use its password")
+	}
+	if privatePasswordAllowed(oidc) {
+		t.Error("an account without a password must not be offered the password route")
+	}
+}

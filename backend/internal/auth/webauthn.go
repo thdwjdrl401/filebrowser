@@ -25,6 +25,7 @@ type webAuthnSession struct {
 	UserID       uint
 	ExpiresAt    time.Time
 	Passwordless bool // started without a username; the authenticator names the user
+	Verify       bool // re-verification of a signed-in user; never yields a login
 }
 
 type WebAuthnService struct {
@@ -167,7 +168,7 @@ func (s *WebAuthnService) FinishMFALogin(sessionID string, r *http.Request) (*us
 	}
 	defer s.sessions.Delete(sessionID)
 
-	if time.Now().After(sess.ExpiresAt) || sess.Passwordless {
+	if time.Now().After(sess.ExpiresAt) || sess.Passwordless || sess.Verify {
 		return nil, errors.ErrPasskeyInvalidSession
 	}
 
@@ -228,7 +229,7 @@ func (s *WebAuthnService) FinishPasswordlessLogin(sessionID string, r *http.Requ
 		return nil, errors.ErrPasskeyInvalidSession
 	}
 
-	if time.Now().After(sess.ExpiresAt) || !sess.Passwordless {
+	if time.Now().After(sess.ExpiresAt) || !sess.Passwordless || sess.Verify {
 		return nil, errors.ErrPasskeyInvalidSession
 	}
 
@@ -260,6 +261,63 @@ func (s *WebAuthnService) FinishPasswordlessLogin(sessionID string, r *http.Requ
 	}
 
 	return user, nil
+}
+
+// BeginVerification starts a passkey check of an already signed-in user, used to
+// confirm that the person at the browser is still the account owner. The
+// authenticator must verify the user.
+func (s *WebAuthnService) BeginVerification(user *users.User, rpID string) (sessionID string, assertion *protocol.CredentialAssertion, err error) {
+	if !user.HasPasskeyMFA() {
+		return "", nil, errors.ErrPasskeyNoCredential
+	}
+	opts := []webauthn.LoginOption{webauthn.WithUserVerification(protocol.VerificationRequired)}
+	if rpID != "" {
+		opts = append(opts, webauthn.WithLoginRelyingPartyID(rpID))
+	}
+	assertion, sessionData, err := s.wa.BeginLogin(user, opts...)
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to begin WebAuthn verification: %w", err)
+	}
+
+	sessionID = generateSessionID()
+	s.sessions.Store(sessionID, &webAuthnSession{
+		SessionData: sessionData,
+		UserID:      uint(user.ID),
+		ExpiresAt:   time.Now().Add(5 * time.Minute),
+		Verify:      true,
+	})
+
+	return sessionID, assertion, nil
+}
+
+// FinishVerification completes BeginVerification for the same user. It updates
+// the matching credential on user; the caller persists it.
+func (s *WebAuthnService) FinishVerification(user *users.User, sessionID string, r *http.Request) error {
+	sessionVal, ok := s.sessions.LoadAndDelete(sessionID)
+	if !ok {
+		return errors.ErrPasskeyInvalidSession
+	}
+	sess, ok := sessionVal.(*webAuthnSession)
+	if !ok || !sess.Verify || time.Now().After(sess.ExpiresAt) {
+		return errors.ErrPasskeyInvalidSession
+	}
+	if sess.UserID != uint(user.ID) {
+		return errors.ErrUnauthorized
+	}
+
+	credential, err := s.wa.FinishLogin(user, *sess.SessionData, r)
+	if err != nil {
+		return fmt.Errorf("%w: %v", errors.ErrPasskeyVerification, err)
+	}
+
+	credB64 := base64.RawURLEncoding.EncodeToString(credential.ID)
+	for i := range user.PasskeyCredentials {
+		if user.PasskeyCredentials[i].ID == credB64 {
+			users.UpdateCredentialFromLibrary(&user.PasskeyCredentials[i], credential)
+			break
+		}
+	}
+	return nil
 }
 
 func (s *WebAuthnService) BeginRegistration(user *users.User, rpID string) (sessionID string, creation *protocol.CredentialCreation, err error) {
@@ -297,7 +355,7 @@ func (s *WebAuthnService) FinishRegistration(user *users.User, sessionID string,
 		return errors.ErrPasskeyInvalidSession
 	}
 
-	if sess.UserID != uint(user.ID) {
+	if sess.UserID != uint(user.ID) || sess.Passwordless || sess.Verify {
 		return errors.ErrUnauthorized
 	}
 

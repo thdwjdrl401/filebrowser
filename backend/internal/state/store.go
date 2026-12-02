@@ -79,6 +79,23 @@ func (s *Store) UpdateAccessRulesOnMove(sourcePath string, oldPath, newPath util
 	return UpdateAccessRulesOnMove(sourcePath, oldPath, newPath)
 }
 
+// AccessPermittedFor lets the file service check as the request's own user,
+// which is what opens a private space the request's session has unlocked.
+func (s *Store) AccessPermittedFor(sourcePath string, indexPath utils.IndexPath, user *users.User) bool {
+	return AccessPermittedFor(sourcePath, indexPath, user)
+}
+
+// PrivateRealPathLocked reports whether realPath lies in a private space that
+// the request of user has not opened.
+func (s *Store) PrivateRealPathLocked(realPath string, user *users.User) bool {
+	return PrivateRealPathLocked(realPath, user)
+}
+
+// CheckChildItemAccessFor is the listing counterpart of AccessPermittedFor.
+func (s *Store) CheckChildItemAccessFor(response *iteminfo.FileInfo, idx *indexing.Index, user *users.User) error {
+	return CheckChildItemAccessFor(response, idx, user)
+}
+
 // CheckChildItemAccess implements files.ChildAccessChecker.
 func (s *Store) CheckChildItemAccess(response *iteminfo.FileInfo, idx *indexing.Index, username string) error {
 	return CheckChildItemAccess(response, idx, username)

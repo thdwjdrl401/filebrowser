@@ -398,6 +398,9 @@ func sharePostHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 	}
 
 	storedPath := utils.JoinPathAsUnix(userscope, cleanPath)
+	if state.InPrivateSpace(idx.Path, utils.IndexPathFromNormalized(storedPath, true)) {
+		return http.StatusForbidden, fmt.Errorf("the target is in a private space, sharing is not permitted")
+	}
 
 	if status, policyErr := applyShareDefaultsPolicy(d.User, &req.ShareEditable, true); policyErr != nil {
 		return status, policyErr

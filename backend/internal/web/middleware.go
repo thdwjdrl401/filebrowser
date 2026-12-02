@@ -288,6 +288,9 @@ func resolveBearerTokenUser(rawToken string) (*users.User, error) {
 		return nil, err
 	}
 	if isSession {
+		// userValue is this request's own copy, so the mark cannot leak to
+		// another session of the same account.
+		userValue.PrivateSpaceOpen = state.PrivateSpaceOpenForToken(rawToken)
 		return &userValue, nil
 	}
 	tokenName, ok := state.TokenNameForRawToken(&userValue, rawToken)

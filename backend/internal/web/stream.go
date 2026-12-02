@@ -468,7 +468,7 @@ func ServeSingleFile(w http.ResponseWriter, r *http.Request, d *Context, source 
 	}
 	permUser := accessCheckUsername(d)
 
-	if !state.AccessPermitted(idx.Path, utils.IndexPathFromNormalized(scopedFilePath, true), permUser) {
+	if !state.AccessPermittedFor(idx.Path, utils.IndexPathFromNormalized(scopedFilePath, true), accessCheckUser(d)) {
 		logger.Debugf("user %s denied access to path %s", permUser, scopedFilePath)
 		return http.StatusForbidden, fmt.Errorf("access denied to path %s", scopedFilePath)
 	}
@@ -494,7 +494,7 @@ func ServeSingleFile(w http.ResponseWriter, r *http.Request, d *Context, source 
 	if st, statErr := os.Stat(realPath); statErr == nil {
 		isDir = st.IsDir()
 	}
-	if !state.AccessPermittedAtRealPath(idx, permUser, realPath, isDir) {
+	if !state.AccessPermittedAtRealPathFor(idx, accessCheckUser(d), realPath, isDir) {
 		return http.StatusForbidden, fmt.Errorf("access denied to path %s", scopedFilePath)
 	}
 

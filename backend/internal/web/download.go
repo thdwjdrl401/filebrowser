@@ -297,7 +297,7 @@ func RawFilesHandler(w http.ResponseWriter, r *http.Request, d *Context, source 
 		permUser := accessCheckUsername(d)
 		allowed := fileList[:0]
 		for _, filePath := range fileList {
-			if state.AccessPermitted(idx.Path, utils.IndexPathFromNormalized(filePath, true), permUser) {
+			if state.AccessPermittedFor(idx.Path, utils.IndexPathFromNormalized(filePath, true), accessCheckUser(d)) {
 				allowed = append(allowed, filePath)
 			} else {
 				logger.Debugf("download: skipping denied path for user %q", permUser)

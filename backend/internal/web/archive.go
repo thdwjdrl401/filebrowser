@@ -272,11 +272,11 @@ func archiveCreateHandler(w http.ResponseWriter, r *http.Request, d *Context) (i
 		return http.StatusForbidden, err
 	}
 	fullDestFile := utils.JoinPathAsUnix(userScopeTo, req.Destination)
-	if !state.AccessPermitted(idxTo.Path, utils.IndexPathFromNormalized(fullDestFile, true), d.User.Username) {
+	if !state.AccessPermittedFor(idxTo.Path, utils.IndexPathFromNormalized(fullDestFile, true), d.User) {
 		return http.StatusForbidden, fmt.Errorf("access denied to destination %s", req.Destination)
 	}
 	fullDestParent := utils.GetParentDirectoryPath(fullDestFile)
-	if fullDestParent != fullDestFile && !state.AccessPermitted(idxTo.Path, utils.IndexPathFromNormalized(fullDestParent, true), d.User.Username) {
+	if fullDestParent != fullDestFile && !state.AccessPermittedFor(idxTo.Path, utils.IndexPathFromNormalized(fullDestParent, true), d.User) {
 		return http.StatusForbidden, fmt.Errorf("access denied to destination parent of %s", req.Destination)
 	}
 	destRel := strings.TrimLeft(filepath.ToSlash(req.Destination), "/")
@@ -288,7 +288,7 @@ func archiveCreateHandler(w http.ResponseWriter, r *http.Request, d *Context) (i
 	if err != nil {
 		return http.StatusBadRequest, fmt.Errorf("destination path invalid: %v", err)
 	}
-	if !state.AccessPermittedAtRealPath(idxTo, d.User.Username, destFileReal, false) {
+	if !state.AccessPermittedAtRealPathFor(idxTo, d.User, destFileReal, false) {
 		return http.StatusForbidden, fmt.Errorf("access denied to destination %s", req.Destination)
 	}
 	if err = os.MkdirAll(filepath.Dir(destFileReal), fileutils.EffectiveDirPerm()); err != nil {
@@ -319,7 +319,7 @@ func archiveCreateHandler(w http.ResponseWriter, r *http.Request, d *Context) (i
 	itemPaths := make([]string, 0, len(req.Paths))
 	for _, it := range req.Paths {
 		full := utils.JoinPathAsUnix(userScope, it)
-		if !state.AccessPermitted(idx.Path, utils.IndexPathFromNormalized(full, true), d.User.Username) {
+		if !state.AccessPermittedFor(idx.Path, utils.IndexPathFromNormalized(full, true), d.User) {
 			continue // silently skip
 		}
 		itemPaths = append(itemPaths, full)
@@ -474,7 +474,7 @@ func unarchiveHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 	}
 
 	fullArchivePath := utils.JoinPathAsUnix(userScopeFrom, req.Path)
-	if !state.AccessPermitted(idxFrom.Path, utils.IndexPathFromNormalized(fullArchivePath, true), d.User.Username) {
+	if !state.AccessPermittedFor(idxFrom.Path, utils.IndexPathFromNormalized(fullArchivePath, true), d.User) {
 		return http.StatusForbidden, fmt.Errorf("access denied to archive %s", req.Path)
 	}
 	archiveReal, _, err := idxFrom.GetRealPathScoped(userScopeFrom, fullArchivePath)
@@ -491,7 +491,7 @@ func unarchiveHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, 
 		return http.StatusForbidden, err
 	}
 	fullDestPath := utils.JoinPathAsUnix(userScopeTo, req.Destination)
-	if !state.AccessPermitted(idxTo.Path, utils.IndexPathFromNormalized(fullDestPath, true), d.User.Username) {
+	if !state.AccessPermittedFor(idxTo.Path, utils.IndexPathFromNormalized(fullDestPath, true), d.User) {
 		return http.StatusForbidden, fmt.Errorf("access denied to destination %s", req.Destination)
 	}
 	destReal, _, err := idxTo.GetRealPathScoped(userScopeTo, fullDestPath)
@@ -581,9 +581,9 @@ func addFile(source string, path string, d *Context, tarWriter *tar.Writer, zipW
 		return fmt.Errorf("source %s is not available", source)
 	}
 
-	permUser := accessCheckUsername(d)
+	permUser := accessCheckUser(d)
 	// Check access control directly for each file and silently skip if access is denied
-	if !state.AccessPermitted(idx.Path, utils.IndexPathFromNormalized(path, true), permUser) {
+	if !state.AccessPermittedFor(idx.Path, utils.IndexPathFromNormalized(path, true), permUser) {
 		return nil // Silently skip this file/folder
 	}
 
@@ -648,7 +648,14 @@ func addFile(source string, path string, d *Context, tarWriter *tar.Writer, zipW
 			// downloads are checked as the share owner via permUser, so the
 			// owner's deny rules apply to share visitors as well.
 			indexPath := utils.IndexPathFromNormalized(indexRelPath, true)
-			if !state.AccessPermitted(idx.Path, indexPath, permUser) {
+			if !state.AccessPermittedFor(idx.Path, indexPath, permUser) {
+				if fileInfo.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			// A symlinked entry may resolve into a private space the request has not opened.
+			if resolved, resolveErr := filepath.EvalSymlinks(filePath); resolveErr == nil && state.PrivateRealPathLocked(resolved, permUser) {
 				if fileInfo.IsDir() {
 					return filepath.SkipDir
 				}
@@ -1205,6 +1212,10 @@ func symlinkTargetStaysUnderDest(destRoot, destPath, linkname string) error {
 	if rel == ".." || strings.HasPrefix(rel, ".."+sep) {
 		return fmt.Errorf("symlink target escapes destination directory")
 	}
+	// An extracted link must not become a second way into a private space.
+	if settings.RealPathInPrivatePath(resolved) || settings.RealPathHoldsPrivatePath(resolved) {
+		return fmt.Errorf("symlink target is in a private space")
+	}
 	return nil
 }
 
@@ -1715,9 +1726,9 @@ func computeArchiveSize(source string, fileList []string, d *Context) (int64, er
 		return 0, fmt.Errorf("source %s is not available", source)
 	}
 
-	permUser := accessCheckUsername(d)
+	permUser := accessCheckUser(d)
 	for _, path := range fileList {
-		if !state.AccessPermitted(idx.Path, utils.IndexPathFromNormalized(path, true), permUser) {
+		if !state.AccessPermittedFor(idx.Path, utils.IndexPathFromNormalized(path, true), permUser) {
 			continue
 		}
 		realPath, isDir, err := idx.GetRealPath(path)

@@ -263,6 +263,9 @@ type User struct {
 	// explicitly supplied; not persisted. JSON create requests record key presence on
 	// Permissions.PresentGlobalKeys during decode instead.
 	PermissionsFieldMask GlobalPermissionsFieldMask `json:"-"`
+	// PrivateSpaceOpen is set per request, on the request's own copy of the user,
+	// when its login session has unlocked the private space. Never persisted.
+	PrivateSpaceOpen bool `json:"-"`
 	// BackendScopes is the authoritative, persisted access list (SourceScope.Name = backend source path).
 	// SQLite stores this inside user_data JSON under the key "scopes" (see sqldb.UserData).
 	BackendScopes            []BackendScope                   `json:"backendScopes,omitempty"`

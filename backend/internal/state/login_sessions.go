@@ -137,6 +137,24 @@ func newLoginSessionID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
+// LoginSessionIDForToken returns the ID of the session tokenString belongs to,
+// or "" when it has no record.
+func LoginSessionIDForToken(tokenString string) string {
+	if tokenString == "" {
+		return ""
+	}
+	tokenHash := utils.HashSHA256(tokenString)
+	loginSessionsMu.Lock()
+	defer loginSessionsMu.Unlock()
+	if err := loadLoginSessionsNL(); err != nil {
+		return ""
+	}
+	if sess := findLoginSessionNL(tokenHash); sess != nil {
+		return sess.ID
+	}
+	return ""
+}
+
 // RecordLoginSession stores a session for a freshly issued session token. It is
 // also used to adopt a valid token that has no record yet (issued before this
 // feature existed); in that case the method is unknown to the caller.
@@ -316,6 +334,7 @@ func RevokeLoginSession(userID uint64, sessionID string) error {
 		return err
 	}
 	delete(loginSessions, sessionID)
+	LockPrivateSpace(sessionID)
 	saveLoginSessionsNL()
 	return nil
 }
@@ -359,6 +378,7 @@ func RevokeOtherLoginSessions(userID uint64, currentToken string) (int, error) {
 	for id, sess := range loginSessions {
 		if sess.UserID == userID && sess != current {
 			delete(loginSessions, id)
+			LockPrivateSpace(id)
 		}
 	}
 	saveLoginSessionsNL()
@@ -388,6 +408,7 @@ func EndLoginSessionForToken(tokenString string) {
 		logger.Errorf("failed to revoke rotated session token on logout: %v", err)
 	}
 	delete(loginSessions, sess.ID)
+	LockPrivateSpace(sess.ID)
 	saveLoginSessionsNL()
 }
 
@@ -403,6 +424,7 @@ func RemoveLoginSessionsForUser(userID uint64) {
 	for id, sess := range loginSessions {
 		if sess.UserID == userID {
 			delete(loginSessions, id)
+			LockPrivateSpace(id)
 			changed = true
 		}
 	}

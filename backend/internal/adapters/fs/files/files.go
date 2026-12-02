@@ -160,7 +160,7 @@ func checkPermissionsImpl(opts utils.FileOptions, user *users.User, s *Service) 
 	if err != nil {
 		return "", "", errors.ErrAccessDenied
 	}
-	if !s.accessPermitted(idx.Path, parsedPath, user.Username) {
+	if !s.accessPermittedFor(idx.Path, parsedPath, user) {
 		return indexPath, "", errors.ErrAccessDenied
 	}
 	return indexPath, userScope, nil
@@ -219,7 +219,7 @@ func getDirItemsImpl(opts utils.FileOptions, user *users.User, s *Service) (Item
 	if info.Type != "directory" {
 		return items, fmt.Errorf("path is not a directory: %v ", indexPath)
 	}
-	if err := s.checkChildItemAccess(info, idx, user.Username); err != nil {
+	if err := s.checkChildItemAccessFor(info, idx, user); err != nil {
 		return items, err
 	}
 	hasAccessibleItems := len(info.Files) > 0 || len(info.Folders) > 0
@@ -281,9 +281,14 @@ func fileInfoFasterImpl(opts utils.FileOptions, user *users.User, s *Service) (*
 	if err != nil {
 		return response, err // Path excluded by index rules OR doesn't exist
 	}
+	// The index path was checked above; the path may still be a symlink whose
+	// target lies in a private space the request has not opened.
+	if resolved, resolveErr := filepath.EvalSymlinks(idx.MakeAbsolutePath(indexPath)); resolveErr == nil && s.privateRealPathLocked(resolved, user) {
+		return response, errors.ErrAccessDenied
+	}
 	// otherwise response keeps unfiltered Folders/Files while CheckChildItemAccess only mutates info.
 	if info.Type == "directory" {
-		if err := s.checkChildItemAccess(info, idx, user.Username); err != nil {
+		if err := s.checkChildItemAccessFor(info, idx, user); err != nil {
 			return response, err
 		}
 	}
@@ -647,6 +652,16 @@ func extractVideoMetadata(ctx context.Context, item *iteminfo.ExtendedItemInfo, 
 // symlink resolution to the caller's scope ("" or "/" = source root only). The
 // entry itself is removed: a symlink leaf is deleted, never followed, and an
 // intermediate symlinked component cannot carry the delete outside the bound.
+// privateDestinationExists reports whether realdst already exists and is a
+// private folder or a folder above one.
+func privateDestinationExists(realdst string) bool {
+	if !settings.RealPathHoldsPrivatePath(realdst) {
+		return false
+	}
+	_, err := os.Lstat(realdst)
+	return err == nil
+}
+
 func DeleteFiles(source, boundIndexPath, indexPath string, isDir bool) error {
 	index := indexing.GetIndex(source)
 	if index == nil {
@@ -659,6 +674,11 @@ func DeleteFiles(source, boundIndexPath, indexPath string, isDir bool) error {
 	realPath, err := index.GetRealPathForRemoval(boundIndexPath, indexPath)
 	if err != nil {
 		return err
+	}
+	// Deleting a private folder or a folder above one would take the private
+	// space with it, whoever asks and whether or not it is unlocked.
+	if settings.RealPathHoldsPrivatePath(realPath) {
+		return fmt.Errorf("refusing to delete a folder that holds a private space")
 	}
 
 	if index.Config.ResolvedRules.IndexingDisabled {
@@ -781,6 +801,14 @@ func MoveResource(isSrcDir bool, sourceIndex, destIndex, realsrc, realdst string
 }
 
 func moveResourceImpl(isSrcDir bool, sourceIndex, destIndex, realsrc, realdst string, s *Service) error {
+	// A private space is tied to its configured path; moving it or a folder above
+	// it would carry the contents out from under the lock.
+	if settings.RealPathHoldsPrivatePath(realsrc) {
+		return fmt.Errorf("refusing to move a folder that holds a private space")
+	}
+	if privateDestinationExists(realdst) {
+		return fmt.Errorf("refusing to move over a folder that holds a private space")
+	}
 	// Check if source and destination are the same file
 	if realsrc == realdst {
 		return fmt.Errorf("cannot move a file to itself: %s", realsrc)
@@ -868,6 +896,16 @@ func moveResourceImpl(isSrcDir bool, sourceIndex, destIndex, realsrc, realdst st
 }
 
 func CopyResource(isSrcDir bool, sourceIndex, destIndex, realsrc, realdst string) error {
+	// Copying a folder above a private space would duplicate its contents
+	// outside the lock.
+	if settings.RealPathAbovePrivatePath(realsrc) {
+		return fmt.Errorf("refusing to copy a folder that holds a private space")
+	}
+	// Copying onto an existing folder merges into it, which would write into
+	// the private space below it without passing its lock.
+	if privateDestinationExists(realdst) {
+		return fmt.Errorf("refusing to copy over a folder that holds a private space")
+	}
 	// Check if source and destination are the same file
 	if realsrc == realdst {
 		return fmt.Errorf("cannot copy a file to itself: %s", realsrc)

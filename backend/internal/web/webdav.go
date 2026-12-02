@@ -238,6 +238,21 @@ func (ffs *filteredFileSystem) checkScopePath(requestPath string, forRemoval boo
 	return err
 }
 
+// holdsPrivateSpace reports whether requestPath is a private folder or a folder
+// above one. Removing or renaming it would take the private space along.
+func (ffs *filteredFileSystem) holdsPrivateSpace(requestPath string) bool {
+	idx := indexing.GetIndex(ffs.source)
+	if idx == nil {
+		return false
+	}
+	userScope, err := ffs.user.GetScopeForSourceName(ffs.source)
+	if err != nil {
+		return false
+	}
+	fullIndexPath := utils.JoinScopedIndexPath(userScope, strings.TrimPrefix(requestPath, "/"))
+	return settings.HoldsPrivatePath(idx.Path, settings.PrivatePathParts(fullIndexPath))
+}
+
 // checkResolvedAccess enforces per-path DENY rules on the symlink-resolved target.
 func (ffs *filteredFileSystem) checkResolvedAccess(requestPath string, forRemoval bool) error {
 	idx := indexing.GetIndex(ffs.source)
@@ -604,6 +619,9 @@ func (ffs *filteredFileSystem) RemoveAll(ctx context.Context, requestPath string
 		return fmt.Errorf("delete permission required")
 	}
 
+	if ffs.holdsPrivateSpace(requestPath) {
+		return os.ErrPermission
+	}
 	// Check access before deleting
 	if err := ffs.checkAccess(requestPath); err != nil {
 		logger.Debugf("RemoveAll: access denied for %s: %v", requestPath, err)
@@ -662,6 +680,9 @@ func (ffs *filteredFileSystem) RemoveAll(ctx context.Context, requestPath string
 }
 
 func (ffs *filteredFileSystem) Rename(ctx context.Context, oldPath, newPath string) error {
+	if ffs.holdsPrivateSpace(oldPath) {
+		return os.ErrPermission
+	}
 	if !ffs.sourceFilePerms().Modify {
 		return fmt.Errorf("modify permission required")
 	}
@@ -742,6 +763,11 @@ func (ffs *filteredFileSystem) Stat(ctx context.Context, requestPath string) (os
 
 // webDAVHandler serves WebDAV requests.
 func webDAVHandler(w http.ResponseWriter, r *http.Request, d *Context) (int, error) {
+	// A session token can be used as the WebDAV password; it must not carry the
+	// private-space unlock of that session along.
+	if d.User != nil {
+		d.User.PrivateSpaceOpen = false
+	}
 	source := r.PathValue("source")
 	filePerms, err := effectiveFilePerms(d, source)
 	if err != nil {

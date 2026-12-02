@@ -67,6 +67,19 @@ func accessCheckUsername(d *Context) string {
 	return d.User.Username
 }
 
+// accessCheckUser is accessCheckUsername for the checks that take the user, which
+// is what lets a request into a private space its own login session has open.
+// A share owner is never marked, so share routes stay locked out.
+func accessCheckUser(d *Context) *users.User {
+	if d == nil || d.User == nil {
+		return nil
+	}
+	if d.Share.Hash != "" && d.ShareUser != nil {
+		return d.ShareUser
+	}
+	return d.User
+}
+
 // HttpResponse is the standard JSON error/success envelope.
 type HttpResponse struct {
 	Status  int    `json:"status,omitempty"`

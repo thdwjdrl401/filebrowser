@@ -172,8 +172,8 @@ func putResourceWithQuota(w http.ResponseWriter, r *http.Request, d *Context, so
 	if err != nil {
 		return sanitizePutPathError(err)
 	}
-	permUser := accessCheckUsername(d)
-	if !state.AccessPermittedAtRealPath(idx, permUser, realPath, access.IsDirAtRealPath(realPath)) {
+	permUser := accessCheckUser(d)
+	if !state.AccessPermittedAtRealPathFor(idx, permUser, realPath, access.IsDirAtRealPath(realPath)) {
 		return http.StatusForbidden, fmt.Errorf("access denied to path %s", fullIndexPath)
 	}
 	if stat, statErr := os.Stat(realPath); statErr == nil && stat.IsDir() {

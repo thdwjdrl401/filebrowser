@@ -165,7 +165,7 @@ func duplicatesHandler(w http.ResponseWriter, r *http.Request, d *Context) (int,
 	userscope = strings.TrimRight(userscope, "/")
 	scopePath := utils.JoinPathAsUnix(userscope, opts.searchScope)
 	fullPath := index.MakeIndexPath(scopePath, true)
-	if !state.AccessPermitted(index.Path, fullPath, d.User.Username) {
+	if !state.AccessPermittedFor(index.Path, fullPath, d.User) {
 		return http.StatusForbidden, fmt.Errorf("user is not allowed to access this location")
 	}
 
@@ -182,7 +182,7 @@ func duplicatesHandler(w http.ResponseWriter, r *http.Request, d *Context) (int,
 	userscope = strings.TrimRight(userscope, "/")
 	scopePath = utils.JoinPathAsUnix(userscope, opts.searchScope)
 	fullPath = index.MakeIndexPath(scopePath, true)
-	if !state.AccessPermitted(index.Path, fullPath, d.User.Username) {
+	if !state.AccessPermittedFor(index.Path, fullPath, d.User) {
 		return http.StatusForbidden, fmt.Errorf("user is not allowed to access this location")
 	}
 

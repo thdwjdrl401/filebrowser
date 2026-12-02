@@ -8,11 +8,16 @@ import (
 	"github.com/gtsteffaniak/filebrowser/backend/internal/utils"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/indexing"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/indexing/iteminfo"
+	"github.com/gtsteffaniak/filebrowser/backend/pkg/settings"
 )
 
 // AccessPermitted reports whether username may access indexPath on sourcePath.
 // When accessDb is not initialized, access is allowed.
 func AccessPermitted(sourcePath string, indexPath utils.IndexPath, username string) bool {
+	// A username alone never opens a private space; see AccessPermittedFor.
+	if InPrivateSpace(sourcePath, indexPath) {
+		return false
+	}
 	if accessDb == nil {
 		return true
 	}
@@ -22,6 +27,10 @@ func AccessPermitted(sourcePath string, indexPath utils.IndexPath, username stri
 // AccessPermittedAtRealPath reports whether username may access realPath after symlink
 // resolution on the given index. When accessDb is not initialized, access is allowed.
 func AccessPermittedAtRealPath(idx *indexing.Index, username, realPath string, isDir bool) bool {
+	// A username alone never opens a private space; see AccessPermittedAtRealPathFor.
+	if settings.RealPathInPrivatePath(realPath) {
+		return false
+	}
 	if accessDb == nil {
 		return true
 	}
@@ -225,10 +234,13 @@ func RevokeToken(token string) error {
 
 // CheckChildItemAccess filters directory listings using in-memory access rules.
 func CheckChildItemAccess(response *iteminfo.FileInfo, idx *indexing.Index, username string) error {
-	if accessDb == nil {
-		return nil
+	if accessDb != nil {
+		if err := accessDb.CheckChildItemAccess(response, idx, username); err != nil {
+			return err
+		}
 	}
-	return accessDb.CheckChildItemAccess(response, idx, username)
+	hidePrivateChildren(response, idx)
+	return nil
 }
 
 // UpdateAccessRulesOnMove rewrites access rule paths when a resource moves within one source.

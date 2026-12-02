@@ -25,8 +25,15 @@
         class="menu-button"
         :icon="hiddenToggleIcon"
         :label="hiddenToggleLabel"
-        @action="toggleHidden"
+        @action="onHiddenToggleClick"
         :disabled="hiddenToggleLocked"
+      />
+      <action
+        v-if="showHiddenToggle && privateUnlocked"
+        class="menu-button"
+        icon="lock_open"
+        :label="$t('profileSettings.privateSpaceLock')"
+        @action="lockPrivateSpace"
       />
       <action
         class="menu-button"
@@ -53,6 +60,15 @@ import { getters, state, mutations } from "@/store";
 import Action from "@/components/Action.vue";
 import { globalVars } from "@/utils/constants";
 import { url } from "@/utils";
+import { authApi } from "@/api";
+import { notify } from "@/notify";
+
+// Clicking the hidden-files button this many times in a row asks to open the private space.
+const PRIVATE_SPACE_CLICKS = 10;
+// Clicks closer together than this are counted as one run.
+const HIDDEN_CLICK_RUN_MS = 400;
+// How often an open private space is reported to the server; well inside its idle limit.
+const PRIVATE_SPACE_KEEPALIVE_MS = 60 * 1000;
 
 export default {
   name: "UnifiedHeader",
@@ -62,7 +78,33 @@ export default {
   data() {
     return {
       viewModes: ["list", "normal", "icons"],
+      hiddenClicks: 0,
+      hiddenClickTimer: null,
+      privateUnlocked: false,
+      privatePaths: {},
+      privateEntered: false,
+      privateTimer: null,
     };
+  },
+  mounted() {
+    // Restore the lock button after a page reload while the private space is open.
+    if (getters.isLoggedIn() && !getters.isShare() && !globalVars.noAuth) {
+      authApi.getPrivateSpace().then((status) => this.applyPrivateSpace(status)).catch(() => {});
+    }
+  },
+  beforeUnmount() {
+    clearTimeout(this.hiddenClickTimer);
+    clearInterval(this.privateTimer);
+  },
+  watch: {
+    // Leaving the private folder locks it; getting back in needs the passkey again.
+    insidePrivateSpace(inside) {
+      if (inside) {
+        this.privateEntered = true;
+      } else if (this.privateUnlocked && this.privateEntered) {
+        void this.lockPrivateSpace();
+      }
+    },
   },
   computed: {
     getTopTitle() {
@@ -134,6 +176,25 @@ export default {
     },
     viewModeChangeLocked() {
       return getters.viewModeChangeLocked();
+    },
+    // Whether the page on screen is a private folder or something inside one.
+    insidePrivateSpace() {
+      if (!this.privateUnlocked) {
+        return false;
+      }
+      let current = state.route?.path || "";
+      try {
+        current = decodeURIComponent(current);
+      } catch {
+        // keep the raw path
+      }
+      current = current.normalize("NFC").replace(/\/+$/, "");
+      return Object.entries(this.privatePaths).some(([source, roots]) =>
+        roots.some((root) => {
+          const prefix = `/files/${source}${root}`.normalize("NFC").replace(/\/+$/, "");
+          return current === prefix || current.startsWith(prefix + "/");
+        })
+      );
     },
     showHiddenToggle() {
       return this.isListingView && !this.disableNavButtons && getters.isLoggedIn() && !getters.isShare();
@@ -229,6 +290,102 @@ export default {
       const newViewMode = this.resolveViewModeForFamily(baseMode);
       mutations.updateDisplayPreferences({ viewMode: newViewMode });
       void mutations.updateCurrentUser({ viewMode: newViewMode });
+    },
+    // A run of clicks is applied as one toggle once it stops, so a run that
+    // reaches PRIVATE_SPACE_CLICKS can be taken as the request to open the
+    // private space instead.
+    onHiddenToggleClick() {
+      mutations.closeHovers();
+      clearTimeout(this.hiddenClickTimer);
+      this.hiddenClicks += 1;
+      if (this.hiddenClicks >= PRIVATE_SPACE_CLICKS) {
+        this.hiddenClicks = 0;
+        void this.openPrivateSpace();
+        return;
+      }
+      this.hiddenClickTimer = setTimeout(() => {
+        const toggle = this.hiddenClicks % 2 === 1;
+        this.hiddenClicks = 0;
+        if (toggle) {
+          void this.toggleHidden();
+        }
+      }, HIDDEN_CLICK_RUN_MS);
+    },
+    async openPrivateSpace() {
+      try {
+        let status = await authApi.getPrivateSpace();
+        if (!status.configured) {
+          return;
+        }
+        if (!status.unlocked) {
+          status = await authApi.unlockPrivateSpace(status);
+          if (!status) {
+            return; // the prompt was dismissed
+          }
+        }
+        this.applyPrivateSpace(status);
+        // Go straight in: the space locks again when the user leaves the folder.
+        const [source, roots] = Object.entries(status.paths || {})[0] || [];
+        if (source && roots?.length) {
+          url.goToItem(source, roots[0]);
+        } else {
+          mutations.setReload(true);
+        }
+      } catch (err) {
+        notify.showError(err.message || this.$t("profileSettings.privateSpaceUnlockFailed"));
+      }
+    },
+    // While the space is open the server is told the tab is still there; when
+    // the tab closes the reports stop and the server locks the space itself.
+    applyPrivateSpace(status) {
+      clearInterval(this.privateTimer);
+      this.privateTimer = null;
+      this.privateUnlocked = !!status?.unlocked;
+      this.privatePaths = this.privateUnlocked ? status.paths || {} : {};
+      if (!this.privateUnlocked) {
+        this.privateEntered = false;
+        return;
+      }
+      this.privateEntered = this.privateEntered || this.insidePrivateSpace;
+      this.privateTimer = setInterval(async () => {
+        // Only the tab that is in the private folder keeps it open. Any other
+        // tab of this login stays quiet, so the space locks once that tab is gone.
+        if (!this.insidePrivateSpace) {
+          return;
+        }
+        try {
+          const latest = await authApi.keepPrivateSpaceOpen();
+          if (!latest.unlocked) {
+            this.privateSpaceClosed();
+          }
+        } catch {
+          // A failed report is retried on the next tick; the server decides when to lock.
+        }
+      }, PRIVATE_SPACE_KEEPALIVE_MS);
+    },
+    // Updates the screen after the space was locked: leaves the private folder
+    // if it is open, otherwise reloads the listing so the folder disappears.
+    privateSpaceClosed() {
+      const wasInside = this.insidePrivateSpace;
+      const source = state.req?.source;
+      this.applyPrivateSpace({ unlocked: false });
+      notify.showSuccessToast(this.$t("profileSettings.privateSpaceLocked"));
+      if (wasInside && source) {
+        url.goToItem(source, "/");
+      } else {
+        mutations.setReload(true);
+      }
+    },
+    async lockPrivateSpace() {
+      mutations.closeHovers();
+      try {
+        await authApi.lockPrivateSpace();
+      } catch (err) {
+        // The screen is closed either way and the keep-alive stops, so the
+        // server locks on its own within its idle limit.
+        notify.showError(err.message);
+      }
+      this.privateSpaceClosed();
     },
     async toggleHidden() {
       mutations.closeHovers();

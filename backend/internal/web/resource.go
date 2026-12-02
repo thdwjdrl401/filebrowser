@@ -696,7 +696,7 @@ func resourcePauseHandler(w http.ResponseWriter, r *http.Request, d *Context) (i
 		return http.StatusForbidden, err
 	}
 	fullIndexPath := utils.JoinScopedIndexPath(userscope, cleanPath)
-	if !state.AccessPermitted(idx.Path, utils.IndexPathFromNormalized(fullIndexPath, true), d.User.Username) {
+	if !state.AccessPermittedFor(idx.Path, utils.IndexPathFromNormalized(fullIndexPath, true), d.User) {
 		return http.StatusForbidden, fmt.Errorf("access denied to path %s", fullIndexPath)
 	}
 	pauseCache.Set(pauseUploadCacheKey(source, fullIndexPath), "1")
@@ -811,10 +811,10 @@ func ResourcePostHandler(w http.ResponseWriter, r *http.Request, d *Context) (in
 		}
 	}
 
-	if !state.AccessPermitted(idx.Path, utils.IndexPathFromNormalized(fullIndexPath, true), filePermUser.Username) {
+	if !state.AccessPermittedFor(idx.Path, utils.IndexPathFromNormalized(fullIndexPath, true), filePermUser) {
 		return http.StatusForbidden, fmt.Errorf("access denied to path %s", path)
 	}
-	if !state.AccessPermittedAtRealPath(idx, filePermUser.Username, realPath, access.IsDirAtRealPath(realPath)) {
+	if !state.AccessPermittedAtRealPathFor(idx, filePermUser, realPath, access.IsDirAtRealPath(realPath)) {
 		return http.StatusForbidden, fmt.Errorf("access denied to path %s", path)
 	}
 
@@ -1271,7 +1271,7 @@ func resourcePutHandler(w http.ResponseWriter, r *http.Request, d *Context) (int
 	if idx.Config.ReadOnly {
 		return http.StatusForbidden, fmt.Errorf("source is read-only")
 	}
-	if !state.AccessPermitted(idx.Path, utils.IndexPathFromNormalized(fullIndexPath, true), d.User.Username) {
+	if !state.AccessPermittedFor(idx.Path, utils.IndexPathFromNormalized(fullIndexPath, true), d.User) {
 		logger.Debugf("user %s denied access to path %s", d.User.Username, fullIndexPath)
 		return http.StatusForbidden, fmt.Errorf("access denied to path %s", path)
 	}
@@ -1507,7 +1507,7 @@ func ResourcePatchHandler(w http.ResponseWriter, r *http.Request, d *Context) (i
 		}
 
 		// Check access control for both source and destination paths
-		if !state.AccessPermitted(srcIdx.Path, utils.IndexPathFromNormalized(fullSrcIndexPath, true), d.User.Username) {
+		if !state.AccessPermittedFor(srcIdx.Path, utils.IndexPathFromNormalized(fullSrcIndexPath, true), d.User) {
 			item.Message = "access denied to source path"
 			if d.Share.Hash != "" {
 				response.Failed = append(response.Failed, MoveCopyItem{
@@ -1518,7 +1518,7 @@ func ResourcePatchHandler(w http.ResponseWriter, r *http.Request, d *Context) (i
 			response.Failed = append(response.Failed, moveCopyWithClientPaths(item, clientFromPath, clientToPath))
 			continue
 		}
-		if !state.AccessPermitted(dstIdx.Path, utils.IndexPathFromNormalized(fullDstIndexPath, true), d.User.Username) {
+		if !state.AccessPermittedFor(dstIdx.Path, utils.IndexPathFromNormalized(fullDstIndexPath, true), d.User) {
 			item.Message = "access denied to destination path"
 			if d.Share.Hash != "" {
 				response.Failed = append(response.Failed, MoveCopyItem{
@@ -1553,7 +1553,7 @@ func ResourcePatchHandler(w http.ResponseWriter, r *http.Request, d *Context) (i
 			response.Failed = append(response.Failed, moveCopyWithClientPaths(item, clientFromPath, clientToPath))
 			continue
 		}
-		if !state.AccessPermittedAtRealPath(srcIdx, d.User.Username, realSrc, isSrcDir) {
+		if !state.AccessPermittedAtRealPathFor(srcIdx, d.User, realSrc, isSrcDir) {
 			item.Message = "access denied to source path"
 			if d.Share.Hash != "" {
 				response.Failed = append(response.Failed, MoveCopyItem{Message: item.Message})
@@ -1582,7 +1582,7 @@ func ResourcePatchHandler(w http.ResponseWriter, r *http.Request, d *Context) (i
 			response.Failed = append(response.Failed, moveCopyWithClientPaths(item, clientFromPath, clientToPath))
 			continue
 		}
-		if !state.AccessPermittedAtRealPath(dstIdx, d.User.Username, realDest, access.IsDirAtRealPath(realDest)) {
+		if !state.AccessPermittedAtRealPathFor(dstIdx, d.User, realDest, access.IsDirAtRealPath(realDest)) {
 			item.Message = "access denied to destination path"
 			if d.Share.Hash != "" {
 				response.Failed = append(response.Failed, MoveCopyItem{Message: item.Message})
@@ -1595,7 +1595,7 @@ func ResourcePatchHandler(w http.ResponseWriter, r *http.Request, d *Context) (i
 		// Auto-rename if requested
 		if req.Rename {
 			realDest = addVersionSuffix(realDest)
-			if !state.AccessPermittedAtRealPath(dstIdx, d.User.Username, realDest, isSrcDir) {
+			if !state.AccessPermittedAtRealPathFor(dstIdx, d.User, realDest, isSrcDir) {
 				item.Message = "access denied to destination path"
 				if d.Share.Hash != "" {
 					response.Failed = append(response.Failed, MoveCopyItem{Message: item.Message})
