@@ -101,6 +101,20 @@ function loadHighlightCss(variant: "light" | "dark"): Promise<string> {
   return promise;
 }
 
+// Lazy load mermaid -- it is several MB, so only documents with a mermaid code block pay for it
+type MermaidApi = typeof import("mermaid").default;
+let mermaidPromise: Promise<MermaidApi> | null = null;
+function loadMermaid(): Promise<MermaidApi> {
+  if (mermaidPromise === null) {
+    mermaidPromise = import("mermaid").then((mod) => mod.default).catch((err) => {
+      mermaidPromise = null; // allow a later render to retry
+      throw err;
+    });
+  }
+  return mermaidPromise;
+}
+let mermaidRenderId = 0;
+
 const MD_SANITIZE_CONFIG = { USE_PROFILES: { html: true, mathMl: true }, ADD_TAGS: ["semantics", "annotation"] };
 
 const marked = new Marked({ gfm: true });
@@ -342,6 +356,7 @@ watch(darkMode, () => {
   if (viewer?.querySelector('pre code')) {
     void setHighlightTheme(getters.isDarkMode());
   }
+  redrawMermaid().catch((err) => console.error("Failed to redraw mermaid diagrams:", err));
 });
 
 watch(editorScrollRatio, () => {
@@ -455,6 +470,70 @@ async function setHighlightTheme(isDark: boolean) {
     style.setAttribute("nonce", nonce);
   }
   style.textContent = themeMode;
+}
+
+// Draws one mermaid diagram into container. Returns false when the source does not parse.
+async function drawMermaid(mermaid: MermaidApi, container: HTMLElement, source: string): Promise<boolean> {
+  try {
+    const { svg, bindFunctions } = await mermaid.render(`md-mermaid-${++mermaidRenderId}`, source);
+    container.innerHTML = svg;
+    bindFunctions?.(container);
+    return true;
+  } catch (err) {
+    console.warn("Failed to render mermaid diagram:", err);
+    return false;
+  }
+}
+
+function initMermaid(mermaid: MermaidApi) {
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: "strict",
+    suppressErrorRendering: true,
+    theme: getters.isDarkMode() ? "dark" : "default",
+  });
+}
+
+// Replaces ```mermaid code blocks with rendered diagrams. A block that does not
+// parse is left for applyHighlighting to show as plain code.
+async function applyMermaid() {
+  const viewer = viewerEl.value;
+  if (!viewer?.querySelector('pre code.language-mermaid:not(.mermaid-failed)')) return;
+  let mermaid: MermaidApi;
+  try {
+    mermaid = await loadMermaid();
+  } catch (err) {
+    console.error("Failed to load mermaid:", err);
+    return;
+  }
+  initMermaid(mermaid);
+  // Re-query in case content changed while mermaid was loading
+  for (const block of viewer.querySelectorAll('pre code.language-mermaid:not(.mermaid-failed)')) {
+    const codeBlock = block as HTMLElement;
+    const pre = codeBlock.closest('pre');
+    if (!pre || codeBlock.classList.contains("line-numbers-added")) continue;
+    const source = codeBlock.textContent || '';
+    const diagram = document.createElement('div');
+    diagram.className = 'mermaid-diagram';
+    diagram.dataset.source = source;
+    if (await drawMermaid(mermaid, diagram, source)) {
+      pre.replaceWith(diagram);
+    } else {
+      codeBlock.classList.add('mermaid-failed');
+    }
+  }
+}
+
+// Mermaid bakes theme colors into the SVG, so diagrams are drawn again when the theme changes.
+async function redrawMermaid() {
+  const viewer = viewerEl.value;
+  const diagrams = viewer ? Array.from(viewer.querySelectorAll<HTMLElement>('.mermaid-diagram')) : [];
+  if (diagrams.length === 0) return;
+  const mermaid = await loadMermaid();
+  initMermaid(mermaid);
+  for (const diagram of diagrams) {
+    await drawMermaid(mermaid, diagram, diagram.dataset.source || '');
+  }
 }
 
 // Highlights code blocks and adds line numbers
@@ -785,6 +864,11 @@ async function finalizeContentRender(target: number | null) {
   invalidateAnchors();
   await nextTick();
   try {
+    await applyMermaid();
+  } catch (err) {
+    console.error("Failed to render mermaid diagrams:", err);
+  }
+  try {
     await applyHighlighting();
   } catch (err) {
     console.error("Failed to apply syntax highlighting:", err);
@@ -954,6 +1038,18 @@ function applyScrollRatio(line: number) {
 }
 
 /* Code block wrapper with line numbers */
+#markedown-viewer .markdown-content-container .mermaid-diagram {
+  display: flex;
+  justify-content: center;
+  margin: 1em 0;
+  overflow-x: auto;
+}
+
+#markedown-viewer .markdown-content-container .mermaid-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+
 #markedown-viewer .markdown-content-container .code-block-wrapper {
   display: flex;
   background-color: var(--background);
