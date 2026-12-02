@@ -362,6 +362,7 @@ func (idx *Index) setupMultiScannerEx(isNewDb bool, startSched bool) {
 	idx.restoreScannerNextRuns()
 	if startSched {
 		go idx.runIndexScheduler()
+		idx.startWatcher()
 	}
 
 	logger.Debugf("Created %d scanners for [%v] (1 root + %d children)", len(topLevelDirs)+1, idx.Name, len(topLevelDirs))
