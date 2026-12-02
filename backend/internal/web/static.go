@@ -305,6 +305,7 @@ func handleWithStaticData(w http.ResponseWriter, r *http.Request, d *requestCont
 		"loginButtonText":        settings.Config.Frontend.LoginButtonText,
 		"passkeyAvailable":       settings.Config.Auth.Methods.PasskeyAuth.Enabled,
 		"passkeyLoginButtonText": settings.Config.Auth.Methods.PasskeyAuth.LoginButtonText,
+		"passkeyPasswordless":    settings.Config.Auth.Methods.PasskeyAuth.Enabled && settings.Config.Auth.Methods.PasskeyAuth.Passwordless,
 		"recaptcha":              recaptchaEnabled,
 		"recaptchaHost":          recaptchaHost,
 		"recaptchaKey":           recaptchaKey,

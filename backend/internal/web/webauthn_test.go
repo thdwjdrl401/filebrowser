@@ -1,9 +1,11 @@
 package web
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/gtsteffaniak/filebrowser/backend/internal/database/users"
 	"github.com/gtsteffaniak/filebrowser/backend/pkg/settings"
 )
 
@@ -61,4 +63,71 @@ func TestWebAuthnRequestOriginTrustProxyHeaders(t *testing.T) {
 			t.Fatalf("webAuthnRequestOrigin() = %q, want http://127.0.0.1:8080", got)
 		}
 	})
+}
+
+func TestCheckPasswordlessUser(t *testing.T) {
+	orig := settings.Config.Auth.Methods.OidcAuth
+	t.Cleanup(func() { settings.Config.Auth.Methods.OidcAuth = orig })
+	settings.Config.Auth.Methods.OidcAuth.Enabled = true
+	settings.Config.Auth.Methods.OidcAuth.AllowedUsers = []string{"owner@example.com"}
+
+	user := func(method users.LoginMethod, name string) *users.User {
+		u := &users.User{}
+		u.LoginMethod = method
+		u.Username = name
+		return u
+	}
+	mustChange := user(users.LoginMethodPassword, "admin")
+	mustChange.RequirePasswordChange = true
+
+	cases := []struct {
+		name    string
+		user    *users.User
+		allowed bool
+	}{
+		{"password user", user(users.LoginMethodPassword, "admin"), true},
+		{"password user who must change password", mustChange, false},
+		{"listed oidc user", user(users.LoginMethodOidc, "Owner@example.com"), true},
+		{"oidc user removed from allowedUsers", user(users.LoginMethodOidc, "former@example.com"), false},
+		{"ldap user", user(users.LoginMethodLdap, "ldapuser"), false},
+		{"proxy user", user(users.LoginMethodProxy, "proxyuser"), false},
+	}
+	for _, c := range cases {
+		status, err := checkPasswordlessUser(c.user)
+		if c.allowed && (status != 0 || err != nil) {
+			t.Errorf("%s: status = %d err = %v, want allowed", c.name, status, err)
+		}
+		if !c.allowed && (status != http.StatusForbidden || err == nil) {
+			t.Errorf("%s: status = %d err = %v, want 403", c.name, status, err)
+		}
+	}
+
+	settings.Config.Auth.Methods.OidcAuth.Enabled = false
+	if _, err := checkPasswordlessUser(user(users.LoginMethodOidc, "owner@example.com")); err == nil {
+		t.Error("oidc user must be rejected when OIDC is disabled")
+	}
+}
+
+func TestPasskeyRequiredAfterPassword(t *testing.T) {
+	orig := settings.Config.Auth.Methods.PasskeyAuth
+	t.Cleanup(func() { settings.Config.Auth.Methods.PasskeyAuth = orig })
+
+	withPasskey := &users.User{}
+	withPasskey.PasskeyCredentials = []users.WebAuthnCredential{{ID: "a"}}
+	withBoth := &users.User{}
+	withBoth.PasskeyCredentials = []users.WebAuthnCredential{{ID: "a"}}
+	withBoth.TOTPSecret = "secret"
+
+	settings.Config.Auth.Methods.PasskeyAuth.Passwordless = false
+	if !passkeyRequiredAfterPassword(withPasskey) {
+		t.Error("without passwordless, a passkey user must be asked for the passkey")
+	}
+	if passkeyRequiredAfterPassword(withBoth) || passkeyRequiredAfterPassword(&users.User{}) {
+		t.Error("users with TOTP or without a passkey must not be asked for a passkey")
+	}
+
+	settings.Config.Auth.Methods.PasskeyAuth.Passwordless = true
+	if passkeyRequiredAfterPassword(withPasskey) {
+		t.Error("with passwordless, the password alone must be enough")
+	}
 }

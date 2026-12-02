@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"sync"
 	"time"
 
@@ -20,9 +21,10 @@ import (
 )
 
 type webAuthnSession struct {
-	SessionData *webauthn.SessionData
-	UserID      uint
-	ExpiresAt   time.Time
+	SessionData  *webauthn.SessionData
+	UserID       uint
+	ExpiresAt    time.Time
+	Passwordless bool // started without a username; the authenticator names the user
 }
 
 type WebAuthnService struct {
@@ -67,6 +69,11 @@ func GetWebAuthn() *WebAuthnService {
 
 func IsWebAuthnEnabled() bool {
 	return webAuthnInstance != nil
+}
+
+// IsPasswordlessPasskeyEnabled reports whether a passkey alone may sign a user in.
+func IsPasswordlessPasskeyEnabled() bool {
+	return webAuthnInstance != nil && settings.Config.Auth.Methods.PasskeyAuth.Passwordless
 }
 
 // EnsureOrigin dynamically adds the given origin to the allowed RP origins list.
@@ -160,7 +167,7 @@ func (s *WebAuthnService) FinishMFALogin(sessionID string, r *http.Request) (*us
 	}
 	defer s.sessions.Delete(sessionID)
 
-	if time.Now().After(sess.ExpiresAt) {
+	if time.Now().After(sess.ExpiresAt) || sess.Passwordless {
 		return nil, errors.ErrPasskeyInvalidSession
 	}
 
@@ -179,6 +186,76 @@ func (s *WebAuthnService) FinishMFALogin(sessionID string, r *http.Request) (*us
 		if user.PasskeyCredentials[i].ID == credB64 {
 			users.UpdateCredentialFromLibrary(&user.PasskeyCredentials[i], credential)
 			return user, nil
+		}
+	}
+
+	return user, nil
+}
+
+// BeginPasswordlessLogin starts a login without a username or password. The
+// authenticator offers the passkeys it holds for this site and must verify the
+// user, since the passkey is the only factor.
+func (s *WebAuthnService) BeginPasswordlessLogin(rpID string) (sessionID string, assertion *protocol.CredentialAssertion, err error) {
+	opts := []webauthn.LoginOption{webauthn.WithUserVerification(protocol.VerificationRequired)}
+	if rpID != "" {
+		opts = append(opts, webauthn.WithLoginRelyingPartyID(rpID))
+	}
+	assertion, sessionData, err := s.wa.BeginDiscoverableLogin(opts...)
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to begin WebAuthn login: %w", err)
+	}
+
+	sessionID = generateSessionID()
+	s.sessions.Store(sessionID, &webAuthnSession{
+		SessionData:  sessionData,
+		ExpiresAt:    time.Now().Add(5 * time.Minute),
+		Passwordless: true,
+	})
+
+	return sessionID, assertion, nil
+}
+
+// FinishPasswordlessLogin verifies the assertion and returns the user named by
+// the passkey's user handle.
+func (s *WebAuthnService) FinishPasswordlessLogin(sessionID string, r *http.Request) (*users.User, error) {
+	// LoadAndDelete so two concurrent requests cannot both use one session.
+	sessionVal, ok := s.sessions.LoadAndDelete(sessionID)
+	if !ok {
+		return nil, errors.ErrPasskeyInvalidSession
+	}
+	sess, ok := sessionVal.(*webAuthnSession)
+	if !ok {
+		return nil, errors.ErrPasskeyInvalidSession
+	}
+
+	if time.Now().After(sess.ExpiresAt) || !sess.Passwordless {
+		return nil, errors.ErrPasskeyInvalidSession
+	}
+
+	var user *users.User
+	findUser := func(rawID, userHandle []byte) (webauthn.User, error) {
+		id, parseErr := strconv.ParseUint(string(userHandle), 10, 64)
+		if parseErr != nil {
+			return nil, errors.ErrPasskeyNoCredential
+		}
+		u, getErr := s.userByID(id)
+		if getErr != nil {
+			return nil, errors.ErrPasskeyNoCredential
+		}
+		user = u
+		return u, nil
+	}
+
+	credential, err := s.wa.FinishDiscoverableLogin(findUser, *sess.SessionData, r)
+	if err != nil || user == nil {
+		return nil, fmt.Errorf("%w: %v", errors.ErrPasskeyVerification, err)
+	}
+
+	credB64 := base64.RawURLEncoding.EncodeToString(credential.ID)
+	for i := range user.PasskeyCredentials {
+		if user.PasskeyCredentials[i].ID == credB64 {
+			users.UpdateCredentialFromLibrary(&user.PasskeyCredentials[i], credential)
+			break
 		}
 	}
 
@@ -309,13 +386,22 @@ func deriveWebAuthnConfig(cfg *settings.PasskeyAuthConfig) (*webauthn.Config, er
 		}
 	}
 
+	selection := protocol.AuthenticatorSelection{
+		UserVerification: protocol.VerificationPreferred,
+	}
+	if cfg.Passwordless {
+		// Passwordless login needs a discoverable credential: the authenticator
+		// has to find the passkey without being told which user is signing in.
+		requireResidentKey := true
+		selection.ResidentKey = protocol.ResidentKeyRequirementRequired
+		selection.RequireResidentKey = &requireResidentKey
+	}
+
 	return &webauthn.Config{
-		RPID:                  rpID,
-		RPDisplayName:         displayName,
-		RPOrigins:             origins,
-		AttestationPreference: protocol.PreferNoAttestation,
-		AuthenticatorSelection: protocol.AuthenticatorSelection{
-			UserVerification: protocol.VerificationPreferred,
-		},
+		RPID:                   rpID,
+		RPDisplayName:          displayName,
+		RPOrigins:              origins,
+		AttestationPreference:  protocol.PreferNoAttestation,
+		AuthenticatorSelection: selection,
 	}, nil
 }

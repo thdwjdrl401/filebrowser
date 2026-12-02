@@ -61,8 +61,18 @@
               {{ createMode ? $t("login.loginInstead") : $t("login.createAnAccount") }}
             </p>
           </div>
+          <div v-if="passkeyPasswordless" class="password-entry">
+            <div v-if="error !== '' && !(passwordAvailable || ldapAvailable)" class="wrong-login card">
+              <span>{{ $t("login.failedLogin") }}</span>
+              <HelpTooltipIcon :text="error" />
+            </div>
+            <div v-if="passwordAvailable || ldapAvailable" class="or">{{ getOrLabel() }}</div>
+            <button type="button" class="button button--block direct-login" @click="passkeyLogin">
+              {{ getPasskeyButtonText() }}
+            </button>
+          </div>
           <div v-if="oidcAvailable" class="password-entry">
-            <div v-if="passwordAvailable" class="or">{{ getOrLabel() }}</div>
+            <div v-if="passwordAvailable || passkeyPasswordless" class="or">{{ getOrLabel() }}</div>
             <a :href="loginURL" class="button button--block direct-login">
               {{ getLoginButtonText() }}
             </a>
@@ -280,6 +290,7 @@ export default {
     globalVars: () => globalVars,
     signup: () => globalVars.signup,
     oidcAvailable: () => globalVars.oidcAvailable,
+    passkeyPasswordless: () => globalVars.passkeyPasswordless,
     passwordAvailable: () => globalVars.passwordAvailable,
     ldapAvailable: () => globalVars.ldapAvailable,
     name: () => globalVars.name || "FileBrowser Quantum",
@@ -347,6 +358,22 @@ export default {
     },
     getLoginButtonText() {
       return globalVars.oidcLoginButtonText || "OpenID Connect";
+    },
+    getPasskeyButtonText() {
+      return globalVars.passkeyLoginButtonText || this.$t("login.passkeyLogin");
+    },
+    async passkeyLogin() {
+      const redirect = sanitizePostLoginRedirect(state.route.query.redirect);
+      this.inProgress = true;
+      try {
+        await authApi.passwordlessPasskeyLogin();
+        await initAuth();
+        window.location.replace(postLoginRedirectForServer(redirect, globalVars.baseURL));
+      } catch (e) {
+        this.inProgress = false;
+        // NotAllowedError: the passkey prompt was closed or timed out.
+        this.error = e?.name === "NotAllowedError" ? "" : e.message;
+      }
     },
     getLoginButtonValue() {
       if (globalVars.loginButtonText) {

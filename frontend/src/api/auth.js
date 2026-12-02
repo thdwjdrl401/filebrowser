@@ -330,6 +330,36 @@ export async function beginPasskeyLogin(username, password) {
   }
 }
 
+// Signs in with a passkey alone. The browser lists the passkeys saved for this
+// site, so no username or password is sent.
+export async function passwordlessPasskeyLogin() {
+  const res = await fetch(getApiPath('auth/webauthn/begin-passwordless'), {
+    method: 'POST',
+    credentials: 'same-origin',
+  })
+
+  const body = await res.json().catch(() => ({}))
+  if (res.status !== 200) {
+    throw new Error(body.message || 'Passkey login failed')
+  }
+
+  const credential = await navigator.credentials.get({ publicKey: preprocessPublicKeyOptions(body.publicKey) })
+  const formatted = formatCredentialResponse(credential)
+
+  const finishPath = getApiPath('auth/webauthn/finish-passwordless', { session_id: body.sessionID })
+  const finishRes = await fetch(finishPath, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(formatted),
+  })
+
+  if (finishRes.status !== 200) {
+    const errBody = await finishRes.json().catch(() => ({}))
+    throw new Error(errBody.message || 'Passkey login failed')
+  }
+}
+
 function passkeyActorPasswordHeaders(actorPassword) {
   if (actorPassword === undefined || actorPassword === null) {
     return {}

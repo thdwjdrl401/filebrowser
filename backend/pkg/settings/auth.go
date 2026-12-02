@@ -194,6 +194,7 @@ type PasskeyAuthConfig struct {
 	RPID            string   `json:"rpId"`            // the Relying Party ID; if empty, auto-derived from base URL host
 	RPOrigins       []string `json:"rpOrigins"`       // allowed origins; if empty, auto-derived from base URL
 	LoginButtonText string   `json:"loginButtonText"` // custom text for the passkey login button
+	Passwordless    bool     `json:"passwordless"`    // allow signing in with a passkey alone, without a username or password. The authenticator must verify the user (biometrics or PIN). Passkeys then stop acting as a second factor for password logins, so the password still works if the passkey device is lost.
 }
 
 // ValidateLdapAuth checks LDAP config and sets defaults. Call when LDAP is enabled.
